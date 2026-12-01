@@ -250,7 +250,6 @@ document.addEventListener("DOMContentLoaded", () => {
 // GESTIÓN DE PERFILES Y SESIONES CON SEGURIDAD
 // ==========================================
 function inicializarPerfil() {
-  // Limpiar cualquier sesión previa almacenada para asegurar que SIEMPRE se pida la contraseña
   try {
     localStorage.removeItem("agri_perfil_activo");
     localStorage.removeItem("agri_sesiones_autorizadas_v54");
@@ -259,16 +258,37 @@ function inicializarPerfil() {
   estado.perfilActivo = null;
 
   const urlParams = new URLSearchParams(window.location.search);
-  const userParam = urlParams.get("usuario");
-  if (userParam && PERFILES[userParam.toLowerCase()]) {
-    const id = userParam.toLowerCase();
+  const userParam = (urlParams.get("usuario") || "").toLowerCase();
+
+  // Sesión de 1 hora en este dispositivo: si la contraseña se puso hace menos de una hora, se entra directo
+  const sesion = window.leerSesionHora ? window.leerSesionHora() : null;
+  const vigente = Boolean(sesion && PERFILES[sesion.perfil] && Date.now() < sesion.hasta);
+  if (vigente && (!userParam || userParam === sesion.perfil)) {
+    const entrar = () => seleccionarPerfilUsuario(sesion.perfil, true);
+    if (window.NubeAuth && window.NubeAuth.activo) {
+      // Con Supabase también debe existir la sesión del servidor; si no, se pide la contraseña
+      window.NubeAuth.haySesion(sesion.perfil).then(ok => {
+        if (ok) entrar();
+        else { window.limpiarSesionHora(); abrirModalSeleccionPerfil(); }
+      }).catch(() => { window.limpiarSesionHora(); abrirModalSeleccionPerfil(); });
+    } else {
+      setTimeout(entrar, 0); // después de que termine de cargar el resto de la pantalla
+    }
+    return;
+  }
+  if (sesion && window.limpiarSesionHora) {
+    // Sesión vencida: se cierra también la del servidor y se pide la contraseña
+    window.limpiarSesionHora();
+    if (window.NubeAuth && window.NubeAuth.activo) window.NubeAuth.logout();
+  }
+
+  if (userParam && PERFILES[userParam]) {
     setTimeout(() => {
-      solicitarAutenticacionPerfil(id);
+      solicitarAutenticacionPerfil(userParam);
     }, 150);
     return;
   }
 
-  // Siempre solicitar la selección de perfil y contraseña al abrir la aplicación
   setTimeout(() => {
     abrirModalSeleccionPerfil();
   }, 200);
@@ -277,7 +297,10 @@ function inicializarPerfil() {
 window.seleccionarPerfilUsuario = function(idPerfil, omitirAuth = false) {
   if (!PERFILES[idPerfil]) return;
 
-  // Control estricto de acceso: Exigir contraseña OBLIGATORIA SIEMPRE para todos los perfiles
+  // Si este dispositivo ya puso la contraseña de ESTE perfil hace menos de 1 hora, no se vuelve a pedir
+  if (!omitirAuth && window.sesionHoraVigente && window.sesionHoraVigente(idPerfil)) omitirAuth = true;
+
+  // Si no, se exige la contraseña
   if (!omitirAuth) {
     cerrarModalSeleccionPerfil();
     solicitarAutenticacionPerfil(idPerfil);
@@ -4317,21 +4340,56 @@ window.subirExcelActualizacionPreciosMC = function(event) {
 
   const sesionesEnMemoria = new Set();
 
+  // ---- Sesión de 1 hora por dispositivo ----
+  // Al poner la contraseña correcta se recuerda este perfil durante 1 hora; luego se vuelve a pedir.
+  const LS_SESION_HORA = "agri_sesion_hora_v1";
+  const DURACION_SESION_MS = 60 * 60 * 1000;
+  let expiradaPendiente = false;
+  let subtituloLoginOriginal = null;
+
+  window.leerSesionHora = function() {
+    try {
+      const s = JSON.parse(localStorage.getItem(LS_SESION_HORA) || "null");
+      return (s && s.perfil && s.hasta) ? s : null;
+    } catch (e) { return null; }
+  };
+  window.limpiarSesionHora = function() {
+    try { localStorage.removeItem(LS_SESION_HORA); } catch (e) {}
+  };
+  window.sesionHoraVigente = function(idPerfil) {
+    const s = window.leerSesionHora();
+    return Boolean(s && Date.now() < s.hasta && (!idPerfil || s.perfil === idPerfil));
+  };
+
   window.verificarSesionAutorizadaPerfil = function(idPerfil) {
-    // Por requerimiento corporativo estricto, SIEMPRE se solicita la contraseña de todos los perfiles
-    return false;
+    return window.sesionHoraVigente(idPerfil);
   };
 
   function autorizarSesionDispositivo(idPerfil, recordar) {
-    // No persistir sesiones automáticas: siempre se exigirá contraseña al ingresar
     try {
       localStorage.removeItem("agri_sesiones_autorizadas_v54");
       localStorage.removeItem("agri_sesiones_autorizadas_v52");
+      localStorage.setItem(LS_SESION_HORA, JSON.stringify({ perfil: idPerfil, hasta: Date.now() + DURACION_SESION_MS }));
     } catch (e) {}
+    expiradaPendiente = false;
   }
 
+  // Cuando se cumple la hora: se pide la contraseña encima de la pantalla, sin borrar lo que se estaba escribiendo
+  function revisarExpiracionSesion() {
+    if (!estado.perfilActivo || expiradaPendiente) return;
+    if (window.sesionHoraVigente(estado.perfilActivo)) return;
+    expiradaPendiente = true;
+    registrarEventoAuditoriaSeguridad("SESION_VENCIDA", `Pasó 1 hora de sesión de ${PERFILES[estado.perfilActivo].nombre}.`);
+    solicitarAutenticacionPerfil(estado.perfilActivo);
+    const sub = document.getElementById("lblSubtituloModalSeguridad");
+    if (sub) sub.innerText = "⏱️ Pasó 1 hora. Escribe la contraseña para seguir trabajando.";
+  }
+  setInterval(revisarExpiracionSesion, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) revisarExpiracionSesion(); });
   window.revocarSesionesDispositivo = function() {
     sesionesEnMemoria.clear();
+    expiradaPendiente = false;
+    window.limpiarSesionHora();
     if (window.NubeAuth && window.NubeAuth.activo) window.NubeAuth.logout();
     localStorage.removeItem("agri_sesiones_autorizadas_v54");
     localStorage.removeItem("agri_sesiones_autorizadas_v52");
@@ -4364,6 +4422,11 @@ window.subirExcelActualizacionPreciosMC = function(event) {
       badge.innerText = PERFILES[perfilPendienteAutenticacion].nombre;
     }
     if (inputAutofill) inputAutofill.value = perfilPendienteAutenticacion;
+    const subLogin = document.getElementById("lblSubtituloModalSeguridad");
+    if (subLogin) {
+      if (subtituloLoginOriginal === null) subtituloLoginOriginal = subLogin.innerText;
+      subLogin.innerText = subtituloLoginOriginal;
+    }
     if (inputClave) inputClave.value = "";
     if (lblErr) lblErr.classList.add("hidden");
 
@@ -4401,6 +4464,11 @@ window.subirExcelActualizacionPreciosMC = function(event) {
 
   window.cancelarAutenticacionPerfil = function() {
     cerrarModalSeguridad();
+    if (expiradaPendiente) {
+      expiradaPendiente = false;
+      revocarSesionesDispositivo();
+      return;
+    }
     if (!estado.perfilActivo) {
       abrirModalSeleccionPerfil();
     }

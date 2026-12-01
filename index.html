@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icono.svg">
   <title>Makand Pedidos - Abastecimiento y Despachos</title>
   <!-- Estilos Tailwind compilados y servidos desde la propia app (sin depender de un CDN externo) -->
-  <link rel="stylesheet" href="tailwind.css?v=7.6">
+  <link rel="stylesheet" href="tailwind.css?v=7.7">
   <style>
     /* 🛡️ CRITICAL CSS Y PROTECCIÓN CONTRA CAÍDAS DE CDN EN MÓVIL (iOS / Android) */
     /* Respaldo: tamaño del logo aunque los estilos tarden o fallen */
@@ -351,6 +351,7 @@
       <button type="button" id="menuItemBuzon" onclick="menuMovilIr(function(){ abrirModalBuzon(); })" class="w-full flex items-center gap-3 text-left px-3 py-3 rounded-xl hover:bg-slate-100 text-sm font-semibold text-slate-900 hidden"><span class="w-6 text-center">📦</span> Buzón de entregas</button>
       <button type="button" onclick="menuMovilIr(function(){ abrirModalSeguridad(); })" class="w-full flex items-center gap-3 text-left px-3 py-3 rounded-xl hover:bg-slate-100 text-sm font-semibold text-slate-900"><span class="w-6 text-center">🔒</span> Seguridad y contraseñas</button>
       <button type="button" onclick="menuMovilIr(function(){ abrirModalCelular(); })" class="w-full flex items-center gap-3 text-left px-3 py-3 rounded-xl hover:bg-slate-100 text-sm font-semibold text-slate-900"><span class="w-6 text-center">📱</span> Enlace para el celular</button>
+      <button type="button" onclick="menuMovilIr(function(){ revocarSesionesDispositivo(); })" class="w-full flex items-center gap-3 text-left px-3 py-3 rounded-xl hover:bg-slate-100 text-sm font-semibold text-slate-900"><span class="w-6 text-center">🚪</span> Cerrar sesión</button>
       <button type="button" onclick="cerrarMenuMovil()" class="w-full mt-2 px-3 py-3 rounded-xl bg-slate-100 text-sm font-semibold text-slate-700">Cerrar</button>
     </div>
   </div>
@@ -974,9 +975,12 @@
 
       </div>
 
-      <p class="text-[10px] text-slate-500 text-center pt-2 font-medium">
-        🔒 Por seguridad corporativa, siempre se solicitará la contraseña para acceder a cada perfil.
+      <p class="text-[11px] text-slate-500 text-center pt-2 font-medium">
+        🔒 Al poner la contraseña, este dispositivo queda con acceso por 1 hora. Pasada la hora se pide de nuevo.
       </p>
+      <button type="button" onclick="revocarSesionesDispositivo()" class="w-full text-sm font-semibold text-slate-600 hover:text-slate-900 border border-slate-300 rounded-xl py-2.5">
+        Cerrar sesión en este dispositivo
+      </button>
     </div>
   </div>
 
@@ -1720,11 +1724,11 @@
       document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
     }
   </script>
-  <script src="supabase.min.js?v=7.6"></script>
-  <script src="config-supabase.js?v=7.6"></script>
-  <script src="proveedores_datos.js?v=7.6"></script>
-  <script src="app.js?v=7.6"></script>
-  <script src="nube-supabase.js?v=7.6"></script>
+  <script src="supabase.min.js?v=7.7"></script>
+  <script src="config-supabase.js?v=7.7"></script>
+  <script src="proveedores_datos.js?v=7.7"></script>
+  <script src="app.js?v=7.7"></script>
+  <script src="nube-supabase.js?v=7.7"></script>
 
   <script>
     window.abrirModalCelular = function() { document.getElementById("modalCelular").classList.remove("hidden"); };

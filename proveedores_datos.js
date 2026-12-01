@@ -538,6 +538,7 @@ const UNIDADES_CATALOGO = [
   "Und",
   "Unidades",
   "Cajas",
+  "Caja x 6",
   "caja",
   "Doc",
   "At",

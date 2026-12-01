@@ -42,6 +42,14 @@
       if (error) throw new Error(error.message);
     },
 
+    // ¿Existe una sesión del servidor para este perfil? (se usa para entrar sin contraseña dentro de la hora de sesión)
+    async haySesion(perfilId) {
+      const email = (cfg.correos || {})[perfilId];
+      const { data } = await sb.auth.getSession();
+      const s = data && data.session;
+      return Boolean(s && s.user && email && s.user.email === email);
+    },
+
     async logout() {
       try { await sb.auth.signOut(); } catch (e) {}
     }
