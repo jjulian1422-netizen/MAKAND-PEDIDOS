@@ -102,7 +102,7 @@
   async function marcarEliminados() {
     const nuevos = obtenerIdsEliminadosLocales().filter(id => !eliminadosEnviados.has(id));
     if (!nuevos.length) return;
-    for (const t of ["pedidos", "entregas"]) {
+    for (const t of ["pedidos", "entregas", "catalogo"]) {
       const { error } = await sb.from(t).update({ deleted: true }).in("id", nuevos);
       if (error) throw error;
     }
@@ -182,9 +182,13 @@
       nuevos.entregas.forEach(r => { if (mapaEnt.get(r.id) === r) publicado.set("entregas:" + r.id, JSON.stringify(r)); });
 
       let huboCambioCatalogo = false;
+      const elimSet = new Set(eliminados);
+      const antesCat = (estado.catalogo || []).length;
+      estado.catalogo = (estado.catalogo || []).filter(p => p && !elimSet.has(p.id));
+      if (estado.catalogo.length !== antesCat) huboCambioCatalogo = true;
       const mapaCat = new Map((estado.catalogo || []).map(p => [p.id, p]));
       nuevos.catalogo.forEach(rem => {
-        if (!rem || !rem.id) return;
+        if (!rem || !rem.id || elimSet.has(rem.id)) return;
         const loc = mapaCat.get(rem.id);
         if (!loc) {
           estado.catalogo.push(rem);

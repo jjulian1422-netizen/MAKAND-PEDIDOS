@@ -581,6 +581,30 @@ function obtenerProductosSencilloClaudia(dia) {
   return grupos;
 }
 
+function esProveedorAgregadoManualmente(prov) {
+  if (!prov || !prov.id) return false;
+  return !CATALOGO_MAESTRO.some(m => m.id === prov.id);
+}
+
+window.eliminarProveedorCatalogo = function(provId) {
+  const prov = (estado.catalogo || []).find(p => p.id === provId);
+  if (!prov) return;
+  if (!confirm(`¿Quitar a "${prov.nombreComun}" del catálogo en todos los dispositivos?`)) return;
+  estado.catalogo = estado.catalogo.filter(p => p.id !== provId);
+  localStorage.setItem("agri_catalogo_maestro_v4", JSON.stringify(estado.catalogo));
+  if (typeof registrarIdEliminado === "function") registrarIdEliminado(provId);
+  if (typeof publicarEstadoEnNubeMultidispositivo === "function") publicarEstadoEnNubeMultidispositivo();
+  renderizarSelectFiltroProductos();
+  renderizarSemaforoCobertura();
+  renderizarListaProveedoresSugeridos();
+  const panelProd = document.getElementById("panelProveedoresPorProducto");
+  const tituloProd = document.getElementById("lblProductoFiltradoTitulo");
+  if (panelProd && !panelProd.classList.contains("hidden") && tituloProd && tituloProd.innerText) {
+    filtrarPorProducto(tituloProd.innerText);
+  }
+  mostrarToast(`🗑️ "${prov.nombreComun}" eliminado del catálogo y sincronizado.`);
+};
+
 window.elegirProductoSencillo = function(claveProd) {
   if (estado.perfilActivo !== "claudia") return;
   const dia = obtenerNombreDiaSemana(estado.fecha);
@@ -656,10 +680,16 @@ function renderizarInicioSencillo() {
       const textoHecho = pedidoHecho
         ? `✓ Ya pedido (${fmtMiles(pedidoHecho.cantidad)} ${esc(pedidoHecho.unidad)}) — tocar para cambiar`
         : `✓ Ya pedido — tocar para cambiar`;
+      const btnQuitar = esProveedorAgregadoManualmente(op.prov)
+        ? `<button type="button" onclick="eliminarProveedorCatalogo(${jsArg(op.prov.id)})" class="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-1.5 font-bold shrink-0" title="Eliminar proveedor de prueba o agregado del catálogo">🗑️ Quitar</button>`
+        : "";
       return `<div class="bg-white border-2 border-slate-300 rounded-2xl p-4 space-y-3">
-        <div>
-          <p class="text-xl font-bold text-slate-900">${esc(op.prov.nombreComun)}</p>
-          <p class="text-base text-slate-600">${horaTxt}${precioTxt}</p>
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <p class="text-xl font-bold text-slate-900">${esc(op.prov.nombreComun)}</p>
+            <p class="text-base text-slate-600">${horaTxt}${precioTxt}</p>
+          </div>
+          ${btnQuitar}
         </div>
         <button type="button" onclick="${accion}" class="w-full ${pedidoHecho ? 'bg-white text-slate-900 border-2 border-slate-900' : 'bg-emerald-600 text-white'} rounded-xl py-3 px-4 text-lg font-bold text-left">
           ${pedidoHecho ? textoHecho : textoPedir}
@@ -903,6 +933,12 @@ function cargarDatosIniciales() {
     estado.catalogo = JSON.parse(JSON.stringify(CATALOGO_MAESTRO));
     localStorage.setItem("agri_catalogo_maestro_v4", JSON.stringify(estado.catalogo));
     localStorage.setItem("agri_catalogo_version", CATALOGO_VERSION_ACTUAL);
+  }
+
+  const elimIds = new Set(typeof obtenerIdsEliminadosLocales === "function" ? obtenerIdsEliminadosLocales() : []);
+  if (elimIds.size > 0) {
+    estado.catalogo = (estado.catalogo || []).filter(p => p && !elimIds.has(p.id));
+    localStorage.setItem("agri_catalogo_maestro_v4", JSON.stringify(estado.catalogo));
   }
 
   const pedidosGuardados = localStorage.getItem("agri_pedidos_v4");
@@ -1350,7 +1386,8 @@ window.filtrarPorProducto = function(nombreProd) {
           unidadMedida: pr.unidadMedida,
           vigente: pr.vigente,
           condicion: pr.condicion,
-          notas: pr.notas
+          notas: pr.notas,
+          esManual: esProveedorAgregadoManualmente(prov)
         });
       });
     }
@@ -1423,9 +1460,12 @@ window.filtrarPorProducto = function(nombreProd) {
             ${item.notas ? `<p class="text-[10px] text-amber-800 font-medium mt-0.5">📝 ${esc(item.notas)}</p>` : ''}
           </div>
 
-          <button type="button" onclick="seleccionarProveedorParaProducto(${jsArg(item.proveedorId)}, ${jsArg(item.productoNombre)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-xl text-xs transition shadow-2xs flex items-center gap-1">
-            <span>🛒</span> Pedir a este Aliado
-          </button>
+          <div class="flex items-center gap-1.5">
+            ${item.esManual ? `<button type="button" onclick="eliminarProveedorCatalogo(${jsArg(item.proveedorId)})" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold px-2.5 py-1.5 rounded-xl text-xs transition active:scale-95" title="Quitar proveedor agregado manualmente">🗑️ Quitar</button>` : ""}
+            <button type="button" onclick="seleccionarProveedorParaProducto(${jsArg(item.proveedorId)}, ${jsArg(item.productoNombre)})" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-xl text-xs transition shadow-2xs flex items-center gap-1">
+              <span>🛒</span> Pedir a este Aliado
+            </button>
+          </div>
         </div>
 
       </div>
