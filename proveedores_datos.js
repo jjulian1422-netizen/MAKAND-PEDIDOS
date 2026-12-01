@@ -15,7 +15,7 @@ const CATALOGO_MAESTRO = [
     encargadoLogistica: "CAMILO ROMERO",
     diasEntrega: ["Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado", "Domingo"],
     productos: [
-      { producto: "Acelga", precio: 4000, unidadMedida: "caja", negociador: "Camilo Romero", vigente: true, condicion: "CREDITO 35 DIAS", notas: "" }
+      { producto: "Acelga", precio: 4000, unidadMedida: "Cajas", negociador: "Camilo Romero", vigente: true, condicion: "CREDITO 35 DIAS", notas: "" }
     ]
   },
   {
@@ -539,7 +539,6 @@ const UNIDADES_CATALOGO = [
   "Unidades",
   "Cajas",
   "Caja x 6",
-  "caja",
   "Doc",
   "At",
   "corte",

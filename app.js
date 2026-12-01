@@ -10,10 +10,109 @@ function jsArg(v) {
   return esc(JSON.stringify(String(v ?? "")));
 }
 
+// 🧪 PRUEBAS TEMPORALES: mientras tenga número, TODAS las confirmaciones WhatsApp a agricultores salen aquí.
+// Para volver a los números reales de cada agricultor en producción, deja esta constante vacía: "".
+const TELEFONO_PRUEBAS_AGRICULTORES_WA = "3232205036";
+
+function obtenerTelefonoDestinoAgricultorWA(contactoReal) {
+  if (TELEFONO_PRUEBAS_AGRICULTORES_WA) {
+    return limpiarNumeroTelefonoWA(TELEFONO_PRUEBAS_AGRICULTORES_WA);
+  }
+  return limpiarNumeroTelefonoWA(contactoReal);
+}
+
+function esDispositivoMovil() {
+  const ua = (typeof navigator !== "undefined" && navigator.userAgent) ? navigator.userAgent : "";
+  const touch = (typeof navigator !== "undefined" && navigator.maxTouchPoints > 1 && typeof window !== "undefined" && window.innerWidth <= 1024);
+  return /Android|iPhone|iPad|iPod|Mobile|IEMobile|Opera Mini/i.test(ua) || Boolean(touch);
+}
+
+// Abre WhatsApp de forma confiable en cualquier navegador/dispositivo (evita bloqueos de pop-up en Safari/iOS/Android/Desktop)
+function abrirUrlWhatsApp(url) {
+  let ventana = null;
+  try {
+    ventana = window.open(url, "_blank", "noopener,noreferrer");
+  } catch (e) {}
+  if (ventana && !ventana.closed) return true;
+  try {
+    if (typeof document.createElement === "function" && document.body && typeof document.body.appendChild === "function") {
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { try { if (a.remove) a.remove(); } catch (e) {} }, 1500);
+      return true;
+    }
+  } catch (e) {}
+  try {
+    if (typeof window !== "undefined" && window.location) {
+      window.location.href = url;
+      return true;
+    }
+  } catch (err) {}
+  return false;
+}
+
+// Descarga segura de Excel en cualquier dispositivo (iOS Safari, Android Chrome, Windows/Mac Desktop)
+function descargarArchivoExcelSeguro(libro, nombre) {
+  if (typeof XLSX === "undefined") {
+    alert("La librería de Excel aún está cargando. Recarga la página e intenta nuevamente.");
+    return false;
+  }
+  try {
+    const datos = XLSX.write(libro, { bookType: "xlsx", type: "array" });
+    if (typeof Blob !== "undefined" && typeof URL !== "undefined" && typeof URL.createObjectURL === "function" && typeof document.createElement === "function" && document.body && typeof document.body.appendChild === "function") {
+      const blob = new Blob([new Uint8Array(datos)], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = blobUrl;
+      a.download = nombre;
+      a.rel = "noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        try { if (a.remove) a.remove(); } catch (e) {}
+        try { URL.revokeObjectURL(blobUrl); } catch (e) {}
+      }, 4000);
+      return true;
+    }
+  } catch (e) {}
+  try {
+    XLSX.writeFile(libro, nombre);
+    return true;
+  } catch (e) {
+    alert("No se pudo descargar el archivo Excel en este navegador.");
+    return false;
+  }
+}
+
 // ---- Brócoli: origen Proveedor (cajas) o Corte propio ----
 const UNIDAD_CAJA_BROCOLI = "Caja x 6";
-if (typeof UNIDADES_CATALOGO !== "undefined" && !UNIDADES_CATALOGO.includes(UNIDAD_CAJA_BROCOLI)) {
-  UNIDADES_CATALOGO.splice(Math.max(0, UNIDADES_CATALOGO.indexOf("Cajas")) + 1, 0, UNIDAD_CAJA_BROCOLI);
+function normalizarUnidadMedida(u) {
+  const s = String(u || "").trim();
+  const l = s.toLowerCase();
+  if (l === "caja" || l === "cajas") return "Cajas";
+  if (l === "cajas x 6" || l === "caja x 6") return UNIDAD_CAJA_BROCOLI;
+  return s;
+}
+if (typeof UNIDADES_CATALOGO !== "undefined") {
+  for (let i = UNIDADES_CATALOGO.length - 1; i >= 0; i--) {
+    const norm = normalizarUnidadMedida(UNIDADES_CATALOGO[i]);
+    if (UNIDADES_CATALOGO.indexOf(norm) !== i && UNIDADES_CATALOGO.indexOf(norm) !== -1) {
+      UNIDADES_CATALOGO.splice(i, 1);
+    } else {
+      UNIDADES_CATALOGO[i] = norm;
+    }
+  }
+  if (!UNIDADES_CATALOGO.includes(UNIDAD_CAJA_BROCOLI)) {
+    UNIDADES_CATALOGO.splice(Math.max(0, UNIDADES_CATALOGO.indexOf("Cajas")) + 1, 0, UNIDAD_CAJA_BROCOLI);
+  }
 }
 
 // Destinos / clientes: la lista fija + los que se hayan escrito antes + la opción de escribir otro
@@ -194,7 +293,7 @@ let estado = {
   perfilActivo: null,
   proveedorSeleccionado: null,
   filasProductos: [],
-  paradasCorte: [],  filtroVistaGerencia: "todos",
+  paradasCorte: [],  productoSencilloActivo: null,  filtroVistaGerencia: "todos",
   proveedorIdParaEdicionPrecios: null
 };
 
@@ -308,6 +407,7 @@ window.seleccionarPerfilUsuario = function(idPerfil, omitirAuth = false) {
   }
 
   estado.perfilActivo = idPerfil;
+  estado.productoSencilloActivo = null;
   localStorage.setItem("agri_perfil_activo", idPerfil);
   cerrarModalSeleccionPerfil();
   cerrarModalSeguridad();
@@ -323,7 +423,7 @@ window.seleccionarPerfilUsuario = function(idPerfil, omitirAuth = false) {
 
 // ==========================================
 // MODO SENCILLO (perfil de la Sra. María Claudia)
-// Letra grande, pocos botones y una lista clara de a quién pedir hoy.
+// Letra grande, pocos botones y pedidos organizados por producto.
 // ==========================================
 // Brócoli por corte propio: pedido independiente, sin proveedor del catálogo
 window.nuevoCortePropio = function() {
@@ -335,13 +435,146 @@ window.nuevoCortePropio = function() {
 function aplicarModoSencillo() {
   const activo = estado.perfilActivo === "claudia";
   document.body.classList.toggle("modo-sencillo", activo);
+  if (!activo) {
+    estado.productoSencilloActivo = null;
+    document.body.classList.remove("producto-abierto");
+  }
   if (activo) renderizarInicioSencillo();
 }
+
+function actualizarTituloProductoSencillo(prov, filas) {
+  const el = document.getElementById("lblProductoSencilloHeader");
+  if (!el) return;
+  if (prov && prov.corteIndependiente) {
+    el.innerText = "🥦 Brócoli — corte propio";
+    return;
+  }
+  const nombres = Array.from(new Set((filas || []).map(f => (f.producto || "").trim()).filter(Boolean)));
+  el.innerText = nombres.length > 0 ? `🥬 ${nombres.join(", ")}` : "";
+}
+
+function irAlInicioSencillo() {
+  const sec = document.getElementById("inicioSencillo");
+  if (!sec) return;
+  setTimeout(() => {
+    const y = sec.getBoundingClientRect().top + window.scrollY - 12;
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+  }, 60);
+}
+
+function obtenerProductosSencilloClaudia(dia) {
+  const mapa = new Map();
+  const asegurarGrupo = (nombreProd) => {
+    const limpio = String(nombreProd || "").trim();
+    const clave = normalizarTextoBasico(limpio);
+    if (!clave) return null;
+    if (!mapa.has(clave)) {
+      mapa.set(clave, {
+        clave,
+        nombre: limpio,
+        esBrocoli: esProductoBrocoli(limpio),
+        opciones: [],
+        pedidosHoy: []
+      });
+    }
+    return mapa.get(clave);
+  };
+
+  // 1) Productos y proveedores del catálogo asignados a María Claudia
+  (estado.catalogo || []).forEach(p => {
+    const prods = (p.productos || []).filter(pr => pr.vigente !== false && productoPerteneceAPerfil(pr, p, "claudia"));
+    const entregaHoy = (p.diasEntrega || []).includes(dia);
+    prods.forEach(pr => {
+      const grupo = asegurarGrupo(pr.producto);
+      if (!grupo) return;
+      if (grupo.opciones.some(o => o.prov.id === p.id)) return;
+      grupo.opciones.push({
+        prov: p,
+        prod: pr,
+        entregaHoy,
+        precio: calcularPrecioVigenteProducto(pr, p)
+      });
+    });
+  });
+
+  // Brócoli siempre está disponible por su modalidad de corte propio
+  asegurarGrupo("Brócoli");
+
+  // 2) Pedidos ya guardados hoy por María Claudia, agrupados por producto y proveedor
+  estado.pedidos.forEach(ped => {
+    if (ped.fecha !== estado.fecha || ped.usuarioId !== "claudia" || !ped.proveedor) return;
+    const porClaveEnPedido = new Map();
+    (ped.items || []).forEach(it => {
+      const grupo = asegurarGrupo(it.producto);
+      if (!grupo) return;
+      const esCorte = Boolean(ped.proveedor.corteIndependiente) || esCortePropio(it);
+      const subKey = `${grupo.clave}|${esCorte ? "corte" : "prov"}`;
+      if (!porClaveEnPedido.has(subKey)) {
+        porClaveEnPedido.set(subKey, {
+          grupo,
+          pedidoId: ped.id,
+          proveedorId: ped.proveedor.id,
+          proveedorNombre: ped.proveedor.nombreComun,
+          cantidad: 0,
+          unidad: it.unidad || "",
+          esCorte,
+          enCatalogo: !esCorte && grupo.opciones.some(o => o.prov.id === ped.proveedor.id || normalizarTextoBasico(o.prov.nombreComun) === normalizarTextoBasico(ped.proveedor.nombreComun))
+        });
+      }
+      porClaveEnPedido.get(subKey).cantidad += (Number(it.cantidad) || 0);
+    });
+    porClaveEnPedido.forEach(reg => {
+      reg.grupo.pedidosHoy.push(reg);
+    });
+  });
+
+  const grupos = Array.from(mapa.values());
+  grupos.forEach(g => {
+    g.opciones.sort((a, b) => {
+      if (a.entregaHoy !== b.entregaHoy) return a.entregaHoy ? -1 : 1;
+      return a.prov.nombreComun.localeCompare(b.prov.nombreComun, "es");
+    });
+    g.tieneHoy = g.esBrocoli || g.opciones.some(o => o.entregaHoy) || g.pedidosHoy.length > 0;
+  });
+  grupos.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  return grupos;
+}
+
+window.elegirProductoSencillo = function(claveProd) {
+  if (estado.perfilActivo !== "claudia") return;
+  const dia = obtenerNombreDiaSemana(estado.fecha);
+  const grupo = obtenerProductosSencilloClaudia(dia).find(g => g.clave === claveProd);
+  if (!grupo) return;
+
+  const tienePedidoExterno = grupo.pedidosHoy.some(p => !p.enCatalogo);
+  // Si el producto tiene un único proveedor pactado (y no es Brócoli ni tiene otro proveedor pedido hoy), abrir el pedido directo en un toque
+  if (!grupo.esBrocoli && grupo.opciones.length === 1 && !tienePedidoExterno) {
+    estado.productoSencilloActivo = null;
+    document.body.classList.remove("producto-abierto");
+    const op = grupo.opciones[0];
+    seleccionarProveedor(op.prov.id, op.prod.producto);
+    return;
+  }
+
+  estado.productoSencilloActivo = grupo.clave;
+  renderizarInicioSencillo();
+  irAlInicioSencillo();
+};
+
+window.volverAListaProductosSencilla = function() {
+  estado.productoSencilloActivo = null;
+  renderizarInicioSencillo();
+  irAlInicioSencillo();
+};
 
 function renderizarInicioSencillo() {
   const cont = document.getElementById("listaProveedoresSencilla");
   if (!cont) return;
-  if (estado.perfilActivo !== "claudia") { cont.innerHTML = ""; return; }
+  if (estado.perfilActivo !== "claudia") {
+    document.body.classList.remove("producto-abierto");
+    cont.innerHTML = "";
+    return;
+  }
 
   const saludo = document.getElementById("saludoSencillo");
   const fechaTxt = document.getElementById("fechaSencilla");
@@ -349,68 +582,159 @@ function renderizarInicioSencillo() {
   if (saludo) saludo.innerText = "Hola, María Claudia";
   if (fechaTxt) fechaTxt.innerText = `Hoy es ${dia.toLowerCase()}, ${formatearFechaLargaEspanol(estado.fecha)}`;
 
-  // ¿Qué ya se pidió hoy? (proveedor + producto)
-  const hechos = new Set();
-  estado.pedidos.forEach(ped => {
-    if (ped.fecha !== estado.fecha || ped.usuarioId !== "claudia" || !ped.proveedor) return;
-    (ped.items || []).forEach(it => {
-      const base = `${ped.proveedor.id}|${normalizarTextoBasico(it.producto)}`;
-      hechos.add(base);
-      if (esProductoBrocoli(it.producto)) hechos.add(base + (it.modalidadBrocoli === "por corte" ? "|corte" : "|cajas"));
-    });
-  });
+  const grupos = obtenerProductosSencilloClaudia(dia);
+  const grupoActivo = estado.productoSencilloActivo
+    ? grupos.find(g => g.clave === estado.productoSencilloActivo)
+    : null;
 
-  const lista = (estado.catalogo || [])
-    .map(p => ({ p, prods: (p.productos || []).filter(pr => pr.vigente !== false && productoPerteneceAPerfil(pr, p, "claudia")) }))
-    .filter(x => x.prods.length > 0);
-  const hoy = lista.filter(x => (x.p.diasEntrega || []).includes(dia));
-  const otros = lista.filter(x => !(x.p.diasEntrega || []).includes(dia));
+  // PASO 2: Elegir proveedor o modalidad para el producto seleccionado (ej. Brócoli o productos con varios proveedores)
+  if (grupoActivo) {
+    document.body.classList.add("producto-abierto");
 
-  const tarjeta = (x) => {
-    const boton = (accion, texto, hecho, textoHecho, esCorte) => `<button type="button" onclick="${accion}"
-        class="w-full ${hecho ? 'bg-white text-slate-900 border-2 border-slate-900' : (esCorte ? 'bg-amber-400 text-slate-950' : 'bg-emerald-600 text-white')} rounded-xl py-3 px-4 text-lg font-bold text-left">
-        ${hecho ? '✓ ' + textoHecho : texto}
-      </button>`;
-    const botones = x.prods.map(pr => {
-      const base = `${x.p.id}|${normalizarTextoBasico(pr.producto)}`;
-      const nombre = esc(pr.producto);
-      const abrir = `seleccionarProveedor(${jsArg(x.p.id)}, ${jsArg(pr.producto)})`;
-      const esBroc = esProductoBrocoli(pr.producto);
-      return boton(abrir, esBroc ? `Pedir ${nombre} (cajas del proveedor)` : `Pedir ${nombre}`, esBroc ? hechos.has(base + "|cajas") : hechos.has(base), `${nombre}${esBroc ? " (cajas del proveedor)" : ""} — ya pedido (tocar para cambiar)`, false);
-    }).join("");
-    return `<div class="bg-white border-2 border-slate-300 rounded-2xl p-4 space-y-3">
+    const opcionesHoy = grupoActivo.opciones.filter(o => o.entregaHoy);
+    const opcionesOtros = grupoActivo.opciones.filter(o => !o.entregaHoy);
+    const cortesHoy = grupoActivo.pedidosHoy.filter(p => p.esCorte);
+    const pedidosExternos = grupoActivo.pedidosHoy.filter(p => !p.esCorte && !p.enCatalogo);
+
+    const tarjetaProveedor = (op) => {
+      const pedidoHecho = grupoActivo.pedidosHoy.find(p => !p.esCorte && (p.proveedorId === op.prov.id || normalizarTextoBasico(p.proveedorNombre) === normalizarTextoBasico(op.prov.nombreComun)));
+      const horaTxt = `Llega a las ${esc(formatearHoraAmPmEspanol(op.prov.horaPlanta || "11:00"))}`;
+      const precioTxt = op.precio > 0 ? ` · $ ${fmtMiles(op.precio)} / ${esc(op.prod.unidadMedida)}` : "";
+      const accion = `seleccionarProveedor(${jsArg(op.prov.id)}, ${jsArg(op.prod.producto)})`;
+      const textoPedir = grupoActivo.esBrocoli
+        ? `Pedir a ${esc(op.prov.nombreComun)} (cajas del proveedor)`
+        : `Pedir a ${esc(op.prov.nombreComun)}`;
+      const textoHecho = pedidoHecho
+        ? `✓ Ya pedido (${fmtMiles(pedidoHecho.cantidad)} ${esc(pedidoHecho.unidad)}) — tocar para cambiar`
+        : `✓ Ya pedido — tocar para cambiar`;
+      return `<div class="bg-white border-2 border-slate-300 rounded-2xl p-4 space-y-3">
+        <div>
+          <p class="text-xl font-bold text-slate-900">${esc(op.prov.nombreComun)}</p>
+          <p class="text-base text-slate-600">${horaTxt}${precioTxt}</p>
+        </div>
+        <button type="button" onclick="${accion}" class="w-full ${pedidoHecho ? 'bg-white text-slate-900 border-2 border-slate-900' : 'bg-emerald-600 text-white'} rounded-xl py-3 px-4 text-lg font-bold text-left">
+          ${pedidoHecho ? textoHecho : textoPedir}
+        </button>
+      </div>`;
+    };
+
+    const bloqueCorte = grupoActivo.esBrocoli ? `<div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-3">
       <div>
-        <p class="text-xl font-bold text-slate-900">${esc(x.p.nombreComun)}</p>
-        <p class="text-base text-slate-600">Llega a las ${esc(formatearHoraAmPmEspanol(x.p.horaPlanta || "11:00"))}</p>
-      </div>
-      <div class="space-y-2">${botones}</div>
-    </div>`;
-  };
-
-  const bloqueHoy = hoy.length > 0
-    ? `<h3 class="text-xl font-bold text-slate-900">Entregan hoy</h3>${hoy.map(tarjeta).join("")}`
-    : `<div class="bg-white border-2 border-slate-300 rounded-2xl p-4 text-lg text-slate-700">Hoy no hay entregas programadas. Si necesitas pedir, mira "Otros proveedores".</div>`;
-  const bloqueOtros = otros.length > 0
-    ? `<details class="bg-white border-2 border-slate-300 rounded-2xl p-4">
-         <summary class="text-xl font-bold text-slate-900 cursor-pointer">Otros proveedores (${otros.length})</summary>
-         <div class="space-y-3 pt-3">${otros.map(tarjeta).join("")}</div>
-       </details>`
-    : "";
-  // Brócoli por corte propio: va solo, sin proveedor del catálogo
-  const cortesHoy = estado.pedidos.filter(p => p.fecha === estado.fecha && p.usuarioId === "claudia" && p.proveedor && p.proveedor.corteIndependiente);
-  const botonesCortes = cortesHoy.map(p => {
-    const cajas = (p.items || []).reduce((a, it) => a + (Number(it.cantidad) || 0), 0);
-    return `<button type="button" onclick="editarRegistroPedido(${jsArg(p.id)})" class="w-full bg-white text-slate-900 border-2 border-slate-900 rounded-xl py-3 px-4 text-lg font-bold text-left">✓ ${esc(p.proveedor.nombreComun)} — ${fmtMiles(cajas)} cajas (tocar para cambiar)</button>`;
-  }).join("");
-  const bloqueCorte = `<div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-3">
-      <div>
-        <p class="text-xl font-bold text-slate-900">Brócoli — corte propio</p>
-        <p class="text-base text-slate-700">Para cuando cortamos nosotros. Escribes el proveedor, su teléfono, el N° de corte y el lugar.</p>
+        <p class="text-xl font-bold text-slate-900">Corte propio</p>
+        <p class="text-base text-slate-700">Para cuando cortamos nosotros. No pide precio (lo discrimina Administración).</p>
       </div>
       <button type="button" onclick="nuevoCortePropio()" class="w-full bg-amber-400 text-slate-950 rounded-xl py-3 px-4 text-lg font-bold text-left">＋ Pedir Brócoli — corte propio</button>
-      ${botonesCortes}
-    </div>`;
-  cont.innerHTML = bloqueCorte + bloqueHoy + bloqueOtros;
+      ${cortesHoy.map(p => `<button type="button" onclick="editarRegistroPedido(${jsArg(p.pedidoId)})" class="w-full bg-white text-slate-900 border-2 border-slate-900 rounded-xl py-3 px-4 text-lg font-bold text-left">✓ ${esc(p.proveedorNombre)} — ${fmtMiles(p.cantidad)} ${esc(p.unidad || "cajas")} (tocar para cambiar)</button>`).join("")}
+    </div>` : "";
+
+    const tituloProveedores = grupoActivo.esBrocoli ? "Proveedores (cajas del proveedor)" : "Proveedores que entregan hoy";
+    const bloqueHoy = opcionesHoy.length > 0
+      ? `<h4 class="text-xl font-bold text-slate-900">${tituloProveedores}</h4>${opcionesHoy.map(tarjetaProveedor).join("")}`
+      : "";
+
+    const bloqueExternos = pedidosExternos.length > 0
+      ? `<h4 class="text-xl font-bold text-slate-900">Otros pedidos de hoy</h4>${pedidosExternos.map(p => `<button type="button" onclick="editarRegistroPedido(${jsArg(p.pedidoId)})" class="w-full bg-white text-slate-900 border-2 border-slate-900 rounded-2xl p-4 text-lg font-bold text-left">✓ ${esc(p.proveedorNombre)} — ${fmtMiles(p.cantidad)} ${esc(p.unidad)} (tocar para cambiar)</button>`).join("")}`
+      : "";
+
+    const bloqueOtros = opcionesOtros.length > 0
+      ? `<details class="bg-white border-2 border-slate-300 rounded-2xl p-4">
+          <summary class="text-xl font-bold text-slate-900 cursor-pointer">Proveedores de otros días (${opcionesOtros.length})</summary>
+          <div class="space-y-3 pt-3">${opcionesOtros.map(tarjetaProveedor).join("")}</div>
+        </details>`
+      : "";
+
+    const subtituloPaso2 = grupoActivo.esBrocoli
+      ? "Elige si es corte propio o a qué proveedor le vas a pedir:"
+      : `Elige a qué proveedor le vas a pedir ${grupoActivo.nombre}:`;
+
+    cont.innerHTML = `
+      <button type="button" onclick="volverAListaProductosSencilla()" class="w-full bg-white text-slate-900 border-2 border-slate-900 rounded-xl py-3 px-4 text-lg font-bold text-left">← Volver a los productos</button>
+      <div class="pt-1">
+        <h3 class="text-2xl font-bold text-slate-900">${esc(grupoActivo.nombre)}</h3>
+        <p class="text-base text-slate-600">${esc(subtituloPaso2)}</p>
+      </div>
+      ${bloqueCorte}
+      ${bloqueHoy}
+      ${bloqueExternos}
+      ${bloqueOtros}
+      <button type="button" onclick="abrirModalProveedorNoAgregado(${jsArg(grupoActivo.nombre)})" class="w-full bg-white text-slate-900 border-2 border-slate-300 rounded-2xl py-3 px-4 text-lg font-bold text-left">➕ Pedir ${esc(grupoActivo.nombre)} a otro proveedor</button>
+    `;
+    return;
+  }
+
+  // PASO 1: Lista principal organizada POR PRODUCTO
+  estado.productoSencilloActivo = null;
+  document.body.classList.remove("producto-abierto");
+
+  const gruposHoy = grupos.filter(g => g.tieneHoy);
+  const gruposOtros = grupos.filter(g => !g.tieneHoy);
+  const totalPedidos = gruposHoy.filter(g => g.pedidosHoy.length > 0).length;
+
+  const resumenPendiente = (g) => {
+    if (g.esBrocoli) {
+      const nombres = g.opciones.filter(o => o.entregaHoy).map(o => o.prov.nombreComun);
+      if (nombres.length === 0) return "Corte propio";
+      if (nombres.length === 1) return `Corte propio o ${nombres[0]}`;
+      return `Corte propio, ${nombres.slice(0, -1).join(", ")} o ${nombres[nombres.length - 1]}`;
+    }
+    if (g.opciones.length === 1) {
+      const op = g.opciones[0];
+      const partes = [op.prov.nombreComun, formatearHoraAmPmEspanol(op.prov.horaPlanta || "11:00")];
+      if (op.precio > 0) partes.push(`$ ${fmtMiles(op.precio)} / ${op.prod.unidadMedida}`);
+      return partes.join(" · ");
+    }
+    const lista = g.opciones.filter(o => o.entregaHoy);
+    const fuente = lista.length > 0 ? lista : g.opciones;
+    return `${fuente.length} proveedores: ${fuente.map(o => o.prov.nombreComun).join(", ")}`;
+  };
+
+  const resumenHecho = (g) => {
+    return g.pedidosHoy.map(p => `${fmtMiles(p.cantidad)} ${p.unidad} · ${p.proveedorNombre}`).join(" | ");
+  };
+
+  const botonProducto = (g) => {
+    const hecho = g.pedidosHoy.length > 0;
+    const accion = `elegirProductoSencillo(${jsArg(g.clave)})`;
+    if (hecho) {
+      return `<button type="button" onclick="${accion}" class="w-full bg-white text-slate-900 border-2 border-slate-900 rounded-2xl p-4 text-left flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <span class="block text-xl font-bold text-slate-900">✓ ${esc(g.nombre)}</span>
+          <span class="block text-base text-slate-700 font-semibold">${esc(resumenHecho(g))}</span>
+        </div>
+        <span class="shrink-0 text-base font-bold text-slate-700">Cambiar ›</span>
+      </button>`;
+    }
+    return `<button type="button" onclick="${accion}" class="w-full bg-emerald-600 text-white rounded-2xl p-4 text-left flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <span class="block text-xl font-bold text-white">${esc(g.nombre)}</span>
+        <span class="block text-base text-emerald-100 font-normal">${esc(resumenPendiente(g))}</span>
+      </div>
+      <span class="shrink-0 text-lg font-bold text-white">Pedir ›</span>
+    </button>`;
+  };
+
+  const textoAvance = gruposHoy.length === 0
+    ? ""
+    : (totalPedidos === gruposHoy.length
+        ? `<p class="text-base font-bold text-emerald-800">✓ Ya pediste todos los productos de hoy (${totalPedidos} de ${gruposHoy.length})</p>`
+        : `<p class="text-base text-slate-600">${totalPedidos} de ${gruposHoy.length} productos pedidos hoy</p>`);
+
+  const bloqueHoy = gruposHoy.length > 0
+    ? `<div class="space-y-1">
+         <h3 class="text-xl font-bold text-slate-900">¿Qué producto vas a pedir hoy?</h3>
+         ${textoAvance}
+       </div>
+       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${gruposHoy.map(botonProducto).join("")}</div>`
+    : `<div class="bg-white border-2 border-slate-300 rounded-2xl p-4 text-lg text-slate-700">Hoy no hay productos programados. Si necesitas pedir, mira "Otros productos".</div>`;
+
+  const bloqueOtros = gruposOtros.length > 0
+    ? `<details class="bg-white border-2 border-slate-300 rounded-2xl p-4">
+         <summary class="text-xl font-bold text-slate-900 cursor-pointer">Otros productos (${gruposOtros.length})</summary>
+         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3">${gruposOtros.map(botonProducto).join("")}</div>
+       </details>`
+    : "";
+
+  cont.innerHTML = bloqueHoy + bloqueOtros;
 }
 function actualizarHeaderPerfil() {
   aplicarModoSencillo();
@@ -515,8 +839,8 @@ function cargarDatosIniciales() {
           if (pr.notas && pr.notas.toLowerCase().includes("cajas x 6")) {
             pr.notas = "";
           }
-          if (pr.unidadMedida && pr.unidadMedida.toLowerCase() === "cajas x 6") {
-            pr.unidadMedida = "Cajas";
+          if (pr.unidadMedida) {
+            pr.unidadMedida = normalizarUnidadMedida(pr.unidadMedida);
           }
         });
       });
@@ -567,7 +891,7 @@ function actualizarFechaActual() {
     inputFecha.value = estado.fecha;
     actualizarIndicadorDiaSemana();
     inputFecha.addEventListener("change", (e) => {
-      estado.fecha = e.target.value;
+      estado.fecha = e.target.value; estado.productoSencilloActivo = null;
       actualizarIndicadorDiaSemana();
       renderizarTorreControlGerencia();
       renderizarListaProveedoresSugeridos();
@@ -750,7 +1074,7 @@ window.cambiarFechaRelativa = function(deltaDias) {
   const anio = d.getFullYear();
   const mes = String(d.getMonth() + 1).padStart(2, '0');
   const dia = String(d.getDate()).padStart(2, '0');
-  estado.fecha = `${anio}-${mes}-${dia}`;
+  estado.fecha = `${anio}-${mes}-${dia}`; estado.productoSencilloActivo = null;
   
   const inputFecha = document.getElementById("inputFecha");
   if (inputFecha) inputFecha.value = estado.fecha;
@@ -765,7 +1089,7 @@ window.cambiarFechaRelativa = function(deltaDias) {
 };
 
 window.irAHoy = function() {
-  estado.fecha = new Date().toISOString().split('T')[0];
+  estado.fecha = new Date().toISOString().split('T')[0]; estado.productoSencilloActivo = null;
   const inputFecha = document.getElementById("inputFecha");
   if (inputFecha) inputFecha.value = estado.fecha;
   actualizarIndicadorDiaSemana();
@@ -986,14 +1310,34 @@ window.filtrarPorProducto = function(nombreProd) {
     return a.precio - b.precio;
   });
 
-  if (proveedoresDisponibles.length === 0) {
+  const tarjetaCorteBrocoli = esProductoBrocoli(nombreProd) ? `
+      <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+        <div class="flex items-center justify-between gap-2 border-b border-amber-200 pb-2">
+          <div>
+            <span class="font-extrabold text-slate-900 text-sm">🔪 Brócoli — Corte propio</span>
+            <p class="text-[11px] text-slate-700 font-medium">Sin proveedor del catálogo · Escribes las paradas del corte</p>
+          </div>
+          <div class="text-right">
+            <p class="text-xs font-black text-amber-900">Lo discrimina Admin.</p>
+            <p class="text-[10px] text-slate-600">No pide precio</p>
+          </div>
+        </div>
+        <div class="flex items-center justify-end">
+          <button type="button" onclick="cerrarPanelProveedoresPorProducto(); nuevoCortePropio();" class="bg-amber-400 hover:bg-amber-500 text-slate-950 font-black px-3 py-1.5 rounded-xl text-xs transition shadow-2xs flex items-center gap-1">
+            <span>🔪</span> Pedir Corte Propio
+          </button>
+        </div>
+      </div>
+    ` : "";
+
+  if (proveedoresDisponibles.length === 0 && !tarjetaCorteBrocoli) {
     contenedor.innerHTML = `
       <div class="col-span-full text-center py-6 text-slate-400 bg-slate-50 rounded-xl">
         <p class="text-xs font-bold text-slate-600">No hay Aliadoes de ${PERFILES[estado.perfilActivo].nombre} registrados con "${esc(nombreProd)}".</p>
       </div>
     `;
   } else {
-    contenedor.innerHTML = proveedoresDisponibles.map(item => `
+    contenedor.innerHTML = tarjetaCorteBrocoli + proveedoresDisponibles.map(item => `
       <div class="bg-white border ${item.entregaHoy ? 'border-emerald-300 ring-1 ring-emerald-200' : 'border-slate-200 opacity-90'} rounded-2xl p-3.5 shadow-2xs space-y-2.5 transition hover:shadow-sm">
         
         <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
@@ -1036,7 +1380,10 @@ window.filtrarPorProducto = function(nombreProd) {
   }
 
   panel.classList.remove("hidden");
-  irAlFormularioPedido();
+  setTimeout(() => {
+    const y = panel.getBoundingClientRect().top + window.scrollY - 90;
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+  }, 80);
 };
 
 window.cerrarPanelProveedoresPorProducto = function() {
@@ -1099,23 +1446,25 @@ function renderizarSemaforoCobertura() {
   });
 
   let pedidosCount = 0;
-  contenedor.innerHTML = prodsPerfil.map(nombreProd => {
+  contenedor.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2 w-full">${prodsPerfil.map(nombreProd => {
     const pedido = Array.from(productosPedidosSet).some(p => p.includes(nombreProd.toLowerCase()) || nombreProd.toLowerCase().includes(p));
     if (pedido) {
       pedidosCount++;
       return `
-        <span onclick="filtrarPorProducto(${jsArg(nombreProd)})" class="inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 px-2.5 py-1 rounded-full shadow-2xs cursor-pointer hover:bg-emerald-200 transition active:scale-95" title="Clic para ver proveedores de ${esc(nombreProd)}">
-          <span>✅</span> ${esc(nombreProd)}
-        </span>
+        <button type="button" onclick="filtrarPorProducto(${jsArg(nombreProd)})" class="w-full text-left flex items-center justify-between gap-2 text-xs font-bold bg-emerald-50 text-emerald-900 border border-emerald-300 px-3 py-2.5 rounded-xl shadow-2xs cursor-pointer hover:bg-emerald-100 transition active:scale-95" title="Clic para ver proveedores de ${esc(nombreProd)}">
+          <span class="truncate">✅ ${esc(nombreProd)}</span>
+          <span class="text-[10px] font-black text-emerald-700 shrink-0">Pedido</span>
+        </button>
       `;
     } else {
       return `
-        <span onclick="filtrarPorProducto(${jsArg(nombreProd)})" class="inline-flex items-center gap-1 text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 px-2.5 py-1 rounded-full cursor-pointer hover:bg-rose-100 transition active:scale-95" title="Clic para buscar Aliadoes de ${esc(nombreProd)}">
-          <span>⭕</span> ${esc(nombreProd)}
-        </span>
+        <button type="button" onclick="filtrarPorProducto(${jsArg(nombreProd)})" class="w-full text-left flex items-center justify-between gap-2 text-xs font-bold bg-white text-slate-800 border border-slate-300 px-3 py-2.5 rounded-xl shadow-2xs cursor-pointer hover:bg-emerald-50 hover:border-emerald-400 transition active:scale-95" title="Clic para pedir ${esc(nombreProd)}">
+          <span class="truncate">🥬 ${esc(nombreProd)}</span>
+          <span class="text-[10px] font-black text-emerald-700 shrink-0">Pedir ›</span>
+        </button>
       `;
     }
-  }).join("");
+  }).join("")}</div>`;
 
   const lblResumen = document.getElementById("lblSemaforoResumen");
   if (lblResumen) {
@@ -1278,7 +1627,7 @@ window.seleccionarProveedor = function(id, nombreProdEspecifico = null) {
         precioBaseCatalogo: baseCat,
         precioOriginalCatalogo: it.precioUnitario,
         recargoFestivo: recargo,
-        unidad: it.unidad,
+        unidad: normalizarUnidadMedida(it.unidad),
         vigente: it.vigente !== false,
         condicion: it.condicion || "",
         notasComerciales: it.notasComerciales || "",
@@ -1308,7 +1657,7 @@ window.seleccionarProveedor = function(id, nombreProdEspecifico = null) {
         precioBaseCatalogo: prod.precio,
         precioOriginalCatalogo: precioVigente,
         recargoFestivo: recargo,
-        unidad: esBrocoli ? UNIDAD_CAJA_BROCOLI : prod.unidadMedida,
+        unidad: esBrocoli ? UNIDAD_CAJA_BROCOLI : normalizarUnidadMedida(prod.unidadMedida),
         vigente: prod.vigente,
         condicion: prod.condicion,
         notasComerciales: prod.notas,
@@ -1323,6 +1672,7 @@ window.seleccionarProveedor = function(id, nombreProdEspecifico = null) {
     });
   }
 
+  actualizarTituloProductoSencillo(prov, estado.filasProductos);
   renderizarFilasProductos();
   irAlFormularioPedido();
 };
@@ -1439,7 +1789,7 @@ window.editarRegistroPedido = function(idPedido) {
       precioBaseCatalogo: baseCat,
       precioOriginalCatalogo: it.precioUnitario,
       recargoFestivo: recargo,
-      unidad: it.unidad,
+      unidad: normalizarUnidadMedida(it.unidad),
       vigente: it.vigente !== false,
       condicion: it.condicion || "",
       notasComerciales: it.notasComerciales || "",
@@ -1456,6 +1806,7 @@ window.editarRegistroPedido = function(idPedido) {
   estado.filasProductos = filasCargadas;
   const itCorteEditado = ped.items.find(esCortePropio);
   estado.paradasCorte = itCorteEditado ? copiarParadas(paradasDe(itCorteEditado)) : [];
+  actualizarTituloProductoSencillo(prov, estado.filasProductos);
   renderizarFilasProductos();
   if (panel) irAlFormularioPedido();
   mostrarToast(`✏️ Pedido de ${prov.nombreComun} cargado para corrección.`);
@@ -1585,19 +1936,25 @@ window.actualizarPrecioFila = function(index, nuevoValorStr, inputEl = null) {
 function actualizarSubtotalesEnVivoUI() {
   let granTotalFormulario = 0;
   let lineasActivas = 0;
+  let lineasCorte = 0;
 
   estado.filasProductos.forEach((f, idx) => {
     const cant = parsearNumeroMiles(f.cantidad);
-    const precio = parsearNumeroMiles(f.precioUnitario);
+    const esCorte = esCortePropio(f);
+    const precio = esCorte ? 0 : parsearNumeroMiles(f.precioUnitario);
     const sub = cant * precio;
     if (cant > 0) {
       lineasActivas++;
+      if (esCorte) lineasCorte++;
       granTotalFormulario += sub;
     }
 
     const elSub = document.getElementById(`lblSubtotalFila_${idx}`);
     if (elSub) {
-      if (cant > 0 && precio <= 0) {
+      if (esCorte) {
+        elSub.innerText = `Precio: lo discrimina Administración`;
+        elSub.className = "text-[10px] font-bold text-amber-800";
+      } else if (cant > 0 && precio <= 0) {
         elSub.innerText = `⚠️ Falta Precio Unitario ($ > 0)`;
         elSub.className = "text-[10px] font-black text-rose-600 tabular-nums";
       } else {
@@ -1609,7 +1966,12 @@ function actualizarSubtotalesEnVivoUI() {
 
   const lblGranTotal = document.getElementById("lblGranTotalFormulario");
   if (lblGranTotal) {
-    lblGranTotal.innerHTML = `$ ${fmtMiles(granTotalFormulario)} <span class="text-xs text-slate-300 font-semibold">(${fmtMiles(lineasActivas)} ${lineasActivas === 1 ? 'línea' : 'líneas'})</span>`;
+    const todasSonCorte = estado.filasProductos.length > 0 && estado.filasProductos.every(esCortePropio);
+    if (todasSonCorte || (lineasActivas > 0 && lineasCorte === lineasActivas)) {
+      lblGranTotal.innerHTML = `<span class="text-sm sm:text-base text-amber-300">Lo discrimina Administración</span> <span class="text-xs text-slate-300 font-semibold">(${fmtMiles(lineasActivas)} ${lineasActivas === 1 ? 'línea' : 'líneas'})</span>`;
+    } else {
+      lblGranTotal.innerHTML = `$ ${fmtMiles(granTotalFormulario)} <span class="text-xs text-slate-300 font-semibold">(${fmtMiles(lineasActivas)} ${lineasActivas === 1 ? 'línea' : 'líneas'}${lineasCorte > 0 ? ' · corte propio: Admin.' : ''})</span>`;
+    }
   }
 }
 
@@ -1640,6 +2002,7 @@ window.cancelarCapturaProveedor = function() {
   const inputBuscar = document.getElementById("inputBuscarProveedor");
   if (inputBuscar) inputBuscar.value = "";
   mostrarToast("↩️ Ficha cerrada y formulario cancelado");
+  if (estado.perfilActivo === "claudia") renderizarInicioSencillo();
 };
 
 // ==========================================
@@ -1770,6 +2133,7 @@ function renderizarFilasProductos() {
       fila.modalidadBrocoli = "por cajas";
       fila.condicionPagoBrocoli = "";
     }
+    const esCorteFila = esCortePropio(fila);
 
     const estadoVigencia = fila.vigente ? 
       `<span data-avanzado class="bg-emerald-100/90 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold px-2 py-0.5 rounded-full">Vigente: SÍ</span>` :
@@ -1804,19 +2168,23 @@ function renderizarFilasProductos() {
 
           <!-- 💲 ITEM 6: PRECIO UNITARIO EDITABLE CON PUNTOS DE MIL EN VIVO + BOTÓN REPARTIR CLIENTE -->
           <div class="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
-            <div class="flex items-center gap-1 bg-white px-2.5 py-1 rounded-xl border ${precioNum <= 0 ? 'border-rose-400 bg-rose-50/40' : 'border-emerald-300'} shadow-2xs" title="Precio unitario con puntos de mil (obligatorio mayor a $0)">
-              <span class="text-[11px] font-black ${precioNum <= 0 ? 'text-rose-700' : 'text-emerald-800'}">$</span>
-              <input 
-                type="text" 
-                inputmode="numeric"
-                id="inputPrecioFila_${idx}"
-                value="${precioNum > 0 ? fmtMiles(precioNum) : ''}" 
-                placeholder="Precio *"
-                oninput="actualizarPrecioFila(${idx}, this.value, this)"
-                class="w-24 font-black ${precioNum <= 0 ? 'text-rose-700 bg-rose-50 border-rose-300' : 'text-emerald-800 bg-emerald-50/60 border-emerald-200'} text-xs px-1.5 py-0.5 rounded border focus:ring-2 focus:ring-emerald-500 outline-none text-right tabular-nums"
-              >
-              <span class="text-[10px] font-bold text-slate-500">/ ${esc(fila.unidad)} ✏️</span>
-            </div>
+            ${esCorteFila ? `
+              <span class="bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold px-2.5 py-1 rounded-xl">💼 Precio: lo discrimina Administración</span>
+            ` : `
+              <div class="flex items-center gap-1 bg-white px-2.5 py-1 rounded-xl border ${precioNum <= 0 ? 'border-rose-400 bg-rose-50/40' : 'border-emerald-300'} shadow-2xs" title="Precio unitario con puntos de mil (obligatorio mayor a $0)">
+                <span class="text-[11px] font-black ${precioNum <= 0 ? 'text-rose-700' : 'text-emerald-800'}">$</span>
+                <input 
+                  type="text" 
+                  inputmode="numeric"
+                  id="inputPrecioFila_${idx}"
+                  value="${precioNum > 0 ? fmtMiles(precioNum) : ''}" 
+                  placeholder="Precio *"
+                  oninput="actualizarPrecioFila(${idx}, this.value, this)"
+                  class="w-24 font-black ${precioNum <= 0 ? 'text-rose-700 bg-rose-50 border-rose-300' : 'text-emerald-800 bg-emerald-50/60 border-emerald-200'} text-xs px-1.5 py-0.5 rounded border focus:ring-2 focus:ring-emerald-500 outline-none text-right tabular-nums"
+                >
+                <span class="text-[10px] font-bold text-slate-500">/ ${esc(fila.unidad)} ✏️</span>
+              </div>
+            `}
 
             <!-- 🔀 ITEM 4: BOTÓN PARA REPARTIR PRODUCTO EN OTRO CLIENTE (EJ. 450 PLANTA + 50 ALKOSTO) -->
             <button 
@@ -1889,8 +2257,8 @@ function renderizarFilasProductos() {
           <div class="sm:col-span-4 tabular-nums">
             <div class="flex items-center justify-between mb-1">
               <label class="font-bold text-slate-700">Cantidad *</label>
-              <span id="lblSubtotalFila_${idx}" class="text-[10px] font-black text-emerald-700 tabular-nums">
-                ${subtotalFila > 0 ? `Subtotal: $ ${fmtMiles(subtotalFila)}` : 'Subtotal: $ 0'}
+              <span id="lblSubtotalFila_${idx}" class="text-[10px] ${esCorteFila ? 'font-bold text-amber-800' : 'font-black text-emerald-700 tabular-nums'}">
+                ${esCorteFila ? 'Precio: lo discrimina Administración' : (subtotalFila > 0 ? `Subtotal: $ ${fmtMiles(subtotalFila)}` : 'Subtotal: $ 0')}
               </span>
             </div>
             <div class="space-y-1.5">
@@ -1919,7 +2287,7 @@ function renderizarFilasProductos() {
               onchange="actualizarValorFila(${idx}, 'unidad', this.value)"
               class="w-full h-11 px-2 py-2 rounded-xl border border-slate-300 bg-white font-semibold text-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none text-xs cursor-pointer shadow-2xs"
             >
-              ${UNIDADES_CATALOGO.map(u => `<option value="${esc(u)}" ${fila.unidad === u ? 'selected' : ''}>${esc(u)}</option>`).join("")}
+              ${UNIDADES_CATALOGO.map(u => `<option value="${esc(u)}" ${normalizarUnidadMedida(fila.unidad) === u ? 'selected' : ''}>${esc(u)}</option>`).join("")}
             </select>
           </div>
 
@@ -1971,7 +2339,7 @@ function renderizarFilasProductos() {
       }).join("");
 
       contenedor.innerHTML += `
-        <div class="bg-slate-50/90 border border-dashed border-slate-300 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div data-avanzado class="bg-slate-50/90 border border-dashed border-slate-300 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="text-[11px] font-bold text-slate-500">📌 Otros productos de <strong>${esc(estado.proveedorSeleccionado.nombreComun)}</strong> (no incluidos en este pedido):</span>
           <div class="flex flex-wrap items-center gap-1.5">${botonesOtros}</div>
         </div>
@@ -2009,26 +2377,26 @@ window.guardarPedidoCompletoProveedor = function() {
     const f = estado.filasProductos[i];
     const cantNum = parsearNumeroMiles(f.cantidad);
     if (f.producto.trim() && !isNaN(cantNum) && cantNum > 0) {
-      const precioUnit = parsearNumeroMiles(f.precioUnitario);
+      const prodLower = f.producto.trim().toLowerCase();
+      const esBrocoli = prodLower.includes("brócoli") || prodLower.includes("brocoli");
+      const modBrocoli = esBrocoli ? (f.modalidadBrocoli || "por cajas") : "";
+      const esCorte = esBrocoli && modBrocoli === "por corte";
+      const precioUnit = esCorte ? 0 : parsearNumeroMiles(f.precioUnitario);
 
-      // Bloqueo estricto: NO permitir guardar ningún producto con valor/precio $0
-      if (precioUnit <= 0) {
+      // Bloqueo estricto: NO permitir guardar productos con valor $0 (excepto Brócoli corte propio, cuyo precio discrimina Administración)
+      if (!esCorte && precioUnit <= 0) {
         productosSinPrecio.push(f.producto.trim());
         if (primerIndiceSinPrecio === -1) primerIndiceSinPrecio = i;
         continue;
       }
 
-      const subtotal = cantNum * precioUnit;
-      const prodLower = f.producto.trim().toLowerCase();
-      const esBrocoli = prodLower.includes("brócoli") || prodLower.includes("brocoli");
-      const modBrocoli = esBrocoli ? (f.modalidadBrocoli || "por cajas") : "";
-      const esCorte = esBrocoli && modBrocoli === "por corte";
+      const subtotal = esCorte ? 0 : (cantNum * precioUnit);
 
       itemsValidos.push({
         id: "item-" + Date.now() + "-" + i,
         producto: f.producto.trim(),
         cantidad: cantNum,
-        unidad: f.unidad,
+        unidad: normalizarUnidadMedida(f.unidad),
         precioUnitario: precioUnit,
         subtotalEstimado: subtotal,
         clienteDestino: f.clienteDestino || "General / Planta",
@@ -2135,6 +2503,7 @@ window.guardarPedidoCompletoProveedor = function() {
   estado.edicionTarjetaCompleta = false;
   estado.filasProductos = [];
   estado.paradasCorte = [];
+  estado.productoSencilloActivo = null;
   document.body.classList.remove("corte-independiente");
   document.getElementById("inputBuscarProveedor").value = "";
   document.getElementById("panelPedidoProveedor").classList.add("hidden");
@@ -2155,10 +2524,11 @@ window.finalizarYEnviarEntrega = function() {
     return;
   }
 
-  // Verificar que ningún producto tenga valor o precio $0 antes de permitir radicar la entrega
+  // Verificar que ningún producto tenga valor o precio $0 antes de permitir radicar la entrega (Brócoli corte propio lo discrimina Administración)
   const itemsEnCero = [];
   pedidosUsuarioHoy.forEach(p => {
     (p.items || []).forEach(it => {
+      if (esCortePropio(it)) return;
       if ((parseFloat(it.precioUnitario) || 0) <= 0 || (parseFloat(it.subtotalEstimado) || 0) <= 0) {
         itemsEnCero.push(`${it.producto} (${p.proveedor.nombreComun})`);
       }
@@ -2417,7 +2787,7 @@ function renderizarPedidosDelDia() {
       <div class="text-center py-12 text-slate-400 surface-card rounded-3xl p-6 sm:p-8">
         <div class="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-3xl mx-auto mb-3 shadow-inner">📦</div>
         <p class="text-sm sm:text-base font-extrabold text-slate-800">No hay pedidos programados para hoy (${PERFILES[estado.perfilActivo].nombre})</p>
-        <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto"><span class="solo-normal">Selecciona un Aliado en el buscador o haz clic en un producto del semáforo superior para comenzar.</span><span class="solo-sencillo">Toca "Pedir" en la lista de proveedores para empezar.</span></p>
+        <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto"><span class="solo-normal">Selecciona un Aliado en el buscador o haz clic en un producto del semáforo superior para comenzar.</span><span class="solo-sencillo">Toca un producto en la lista para empezar.</span></p>
       </div>
     `;
     return;
@@ -2425,6 +2795,7 @@ function renderizarPedidosDelDia() {
 
   contenedor.innerHTML = pedidosFecha.map(ped => {
     const totalPedidoCard = (ped.items || []).reduce((acc, it) => acc + (parseFloat(it.subtotalEstimado) || 0), 0);
+    const soloCortePropioCard = (ped.items || []).length > 0 && (ped.items || []).every(esCortePropio);
     const esClaudia = ped.usuarioId === 'claudia';
     return `
     <div class="surface-card rounded-3xl border-l-4 ${esClaudia ? 'border-l-teal-500' : 'border-l-emerald-500'} overflow-hidden mb-3.5 transition">
@@ -2435,7 +2806,9 @@ function renderizarPedidosDelDia() {
             <span class="text-sm sm:text-base font-black text-slate-900 tracking-tight">${esc(ped.proveedor.nombreComun)}</span>
             <span class="text-xs text-slate-500 font-medium">(Factura: <strong class="text-slate-800">${esc(ped.proveedor.razonSocialFactura)}</strong>)</span>
             <span class="bg-blue-50 text-blue-800 border border-blue-200 text-[10px] font-extrabold px-2 py-0.5 rounded-full">🚚 ${esc(ped.proveedor.responsableTransporte)}</span>
-            <span class="bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-black px-2.5 py-0.5 rounded-full tabular-nums">💰 $ ${fmtMiles(totalPedidoCard)}</span>
+            ${soloCortePropioCard && totalPedidoCard === 0
+              ? `<span class="bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-black px-2.5 py-0.5 rounded-full">💼 Precio: lo discrimina Administración</span>`
+              : `<span class="bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-black px-2.5 py-0.5 rounded-full tabular-nums">💰 $ ${fmtMiles(totalPedidoCard)}</span>`}
           </div>
           <div class="text-[11px] text-slate-500 mt-1 flex gap-2.5 sm:gap-3.5 flex-wrap items-center">
             <span>📍 ${esc(ped.proveedor.ubicacion || "Finca")}</span>
@@ -2475,7 +2848,7 @@ function renderizarPedidosDelDia() {
                 }">${esc(it.clienteDestino)}</span>
               </div>
               <p class="text-[11px] text-slate-500 tabular-nums">
-                ${it.precioUnitario > 0 ? `Precio: $ ${esc(it.precioUnitario.toLocaleString('es-CO'))} / ${esc(it.unidad)}` : 'Precio no pactado'}
+                ${esCortePropio(it) && !(it.precioUnitario > 0) ? 'Precio: lo discrimina Administración' : (it.precioUnitario > 0 ? `Precio: $ ${esc(it.precioUnitario.toLocaleString('es-CO'))} / ${esc(it.unidad)}` : 'Precio no pactado')}
                 ${it.condicionPagoBrocoli ? ` • <span class="text-emerald-800 font-bold">${esc(it.condicionPagoBrocoli)}</span>` : ''}
                 ${esCortePropio(it) ? `<span class="block text-amber-900 font-bold">🔪 ${esc(textoCortePropio(it))}</span>` : ''}
                 ${it.observaciones ? ` • <span class="text-amber-800 font-semibold">${esc(it.observaciones)}</span>` : ''}
@@ -2527,7 +2900,7 @@ function renderizarPedidosDelDia() {
                   </span>
                 </td>
                 <td class="py-2 text-right font-semibold text-slate-600">
-                  ${it.precioUnitario > 0 ? `$ ${esc(it.precioUnitario.toLocaleString('es-CO'))}` : '-'}
+                  ${esCortePropio(it) && !(it.precioUnitario > 0) ? '<span class="text-amber-800 font-bold">Lo discrimina Admin.</span>' : (it.precioUnitario > 0 ? `$ ${esc(it.precioUnitario.toLocaleString('es-CO'))}` : '-')}
                 </td>
                 <td class="py-2 text-right font-black text-emerald-700">
                   ${it.subtotalEstimado > 0 ? `$ ${esc(it.subtotalEstimado.toLocaleString('es-CO'))}` : '-'}
@@ -2620,6 +2993,10 @@ function obtenerPedidosFiltradosPorPerfilActual() {
 }
 
 function construirExcelPlanta() {
+  if (typeof XLSX === "undefined") {
+    alert("La librería de Excel aún está cargando. Recarga la página e intenta nuevamente.");
+    return null;
+  }
   const pedidosFecha = obtenerPedidosFiltradosPorPerfilActual();
   if (pedidosFecha.length === 0) {
     alert("No hay pedidos registrados en la fecha y perfil actual para exportar.");
@@ -2648,6 +3025,11 @@ function construirExcelPlanta() {
     });
   });
 
+  if (filas.length === 0) {
+    alert("Los pedidos de hoy no tienen productos para exportar.");
+    return null;
+  }
+
   const libro = XLSX.utils.book_new();
   const hoja = XLSX.utils.json_to_sheet(filas);
   const keys = Object.keys(filas[0]);
@@ -2659,11 +3041,16 @@ function construirExcelPlanta() {
 function exportarExcelPlanta() {
   const r = construirExcelPlanta();
   if (!r) return;
-  XLSX.writeFile(r.libro, r.nombre);
-  mostrarToast(r.aviso);
+  if (descargarArchivoExcelSeguro(r.libro, r.nombre)) {
+    mostrarToast(r.aviso);
+  }
 }
 
 function construirExcelAdministracion() {
+  if (typeof XLSX === "undefined") {
+    alert("La librería de Excel aún está cargando. Recarga la página e intenta nuevamente.");
+    return null;
+  }
   const pedidosFecha = obtenerPedidosFiltradosPorPerfilActual();
   if (pedidosFecha.length === 0) {
     alert("No hay pedidos registrados en la fecha y perfil actual para exportar.");
@@ -2684,8 +3071,8 @@ function construirExcelAdministracion() {
         "Producto": it.producto,
         "Cantidad": it.cantidad,
         "Unidad": it.unidad,
-        "Precio Unitario ($)": it.precioUnitario || 0,
-        "Subtotal Estimado ($)": it.subtotalEstimado || 0,
+        "Precio Unitario ($)": (esCortePropio(it) && !(it.precioUnitario > 0)) ? "Lo discrimina Administración" : (it.precioUnitario || 0),
+        "Subtotal Estimado ($)": (esCortePropio(it) && !(it.precioUnitario > 0)) ? "Lo discrimina Administración" : (it.subtotalEstimado || 0),
         "Cliente Destino": it.clienteDestino,
         "Condición Comercial": it.condicion || "Crédito Estándar",
         "Notas Comerciales": it.notasComerciales || "",
@@ -2722,8 +3109,9 @@ function construirExcelAdministracion() {
 function exportarExcelAdministracion() {
   const r = construirExcelAdministracion();
   if (!r) return;
-  XLSX.writeFile(r.libro, r.nombre);
-  mostrarToast(r.aviso);
+  if (descargarArchivoExcelSeguro(r.libro, r.nombre)) {
+    mostrarToast(r.aviso);
+  }
 }
 
 // ==========================================
@@ -2797,8 +3185,9 @@ window.revisarYEnviarExcel = function(tipo) {
     const lineas = (p.items || []).map(it => {
       const cant = `${fmtMiles(it.cantidad)} ${esc(it.unidad || "")}`;
       const notas = [it.clienteDestino ? "Para: " + it.clienteDestino : "", it.observaciones || ""].filter(Boolean).join(" · ");
-      const derecha = esAdmin ? dinero(it.subtotalEstimado) : cant;
-      const abajo = esAdmin ? `${cant} × ${dinero(it.precioUnitario)}${notas ? " · " + notas : ""}` : notas;
+      const sinPrecioCorte = esCortePropio(it) && !(Number(it.precioUnitario) > 0);
+      const derecha = esAdmin ? (sinPrecioCorte ? "Lo discrimina Admin." : dinero(it.subtotalEstimado)) : cant;
+      const abajo = esAdmin ? (sinPrecioCorte ? `${cant}${notas ? " · " + notas : ""}` : `${cant} × ${dinero(it.precioUnitario)}${notas ? " · " + notas : ""}`) : notas;
       return `<div class="flex items-start justify-between gap-3 px-3 py-2.5 border-t border-slate-200 bg-white">
           <div class="min-w-0">
             <p class="text-lg font-semibold text-slate-900">${esc(it.producto)}</p>
@@ -2825,37 +3214,47 @@ window.cerrarRevisarExcel = function() {
 
 window.descargarExcelRevisado = function() {
   if (!excelPendiente) return;
-  XLSX.writeFile(excelPendiente.libro, excelPendiente.nombre);
-  mostrarToast("📥 Excel descargado");
+  if (descargarArchivoExcelSeguro(excelPendiente.libro, excelPendiente.nombre)) {
+    mostrarToast("📥 Excel descargado");
+  }
 };
 
 window.enviarExcelPorWhatsApp = async function() {
   if (!excelPendiente) return;
+  if (typeof XLSX === "undefined") {
+    alert("La librería de Excel aún está cargando. Recarga la página e intenta nuevamente.");
+    return;
+  }
   const { libro, nombre, titulo } = excelPendiente;
   const texto = `${titulo} · ${formatearFechaLargaEspanol(estado.fecha)}`;
   const datos = XLSX.write(libro, { bookType: "xlsx", type: "array" });
-  const archivo = new File([datos], nombre, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const bytes = new Uint8Array(datos);
 
-  // Celular: se abre el menú de compartir con el archivo ya adjunto; se elige WhatsApp y el grupo
-  if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+  // Solo en celular (Android / iOS): intentar compartir nativo con el archivo adjunto.
+  // En computador se evita el menú de compartir de Windows/macOS (que no incluye WhatsApp Web): descarga y abre WhatsApp directo.
+  if (esDispositivoMovil() && typeof File !== "undefined" && typeof navigator !== "undefined" && typeof navigator.share === "function") {
     try {
-      await navigator.share({ files: [archivo], title: titulo, text: texto });
-      cerrarRevisarExcel();
-      mostrarToast("✅ Listo. Elige el grupo en WhatsApp.");
-    } catch (e) {
-      if (!e || e.name !== "AbortError") {
-        XLSX.writeFile(libro, nombre);
-        mostrarToast("📥 No se pudo abrir WhatsApp. Se descargó el Excel para enviarlo a mano.");
+      const archivo = new File([bytes], nombre, {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      });
+      const puedeCompartir = typeof navigator.canShare === "function" ? navigator.canShare({ files: [archivo] }) : true;
+      if (puedeCompartir) {
+        // En iOS WhatsApp mezclar "text" con "files" puede descartar el adjunto; enviar solo files + title
+        await navigator.share({ files: [archivo], title: titulo });
+        cerrarRevisarExcel();
+        mostrarToast("✅ Listo. Elige el grupo en WhatsApp.");
+        return;
       }
+    } catch (e) {
+      if (e && e.name === "AbortError") return; // Usuario canceló el menú compartir
     }
-    return;
   }
 
-  // Computador: se descarga el Excel y se abre WhatsApp para adjuntarlo en el grupo
-  XLSX.writeFile(libro, nombre);
-  window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, "_blank");
+  // Respaldo universal (computador, HTTP local, WebView o navegadores sin Web Share de archivos)
+  descargarArchivoExcelSeguro(libro, nombre);
+  abrirUrlWhatsApp(`https://wa.me/?text=${encodeURIComponent(texto)}`);
   cerrarRevisarExcel();
-  mostrarToast("📥 Excel descargado. En WhatsApp, elige el grupo y adjúntalo.");
+  mostrarToast("📥 Excel descargado y WhatsApp abierto. Elige el grupo y adjunta el archivo.");
 };
 function construirTextoWhatsApp() {
   const pedidosFecha = estado.pedidos.filter(p => p.fecha === estado.fecha);
@@ -2902,7 +3301,7 @@ function construirTextoWhatsApp() {
       clientesMap[cli].push({
         producto: it.producto,
         cantidad: it.cantidad,
-        unidad: it.unidad,
+        unidad: normalizarUnidadMedida(it.unidad),
         proveedor: ped.proveedor.nombreComun,
         observaciones: it.observaciones,
         corte: textoCortePropio(it)
@@ -3124,7 +3523,7 @@ function calcularAlertasGerencia() {
 
   pedidosFecha.forEach(p => {
     p.items.forEach(it => {
-      if (!it.precioUnitario || it.precioUnitario <= 0) sinPrecio++;
+      if (!esCortePropio(it) && (!it.precioUnitario || it.precioUnitario <= 0)) sinPrecio++;
       if (it.vigente === false) vencidos++;
     });
   });
@@ -3321,7 +3720,7 @@ window.imprimirActaOficialGerencia = function() {
           <td class="p-1.5 border border-slate-300">${esc(ped.proveedor.razonSocialFactura)}</td>
           <td class="p-1.5 border border-slate-300 font-bold text-slate-900">${esc(it.producto)}${esCortePropio(it) ? `<div class="text-[10px] font-semibold">${esc(textoCortePropio(it))}</div>` : ''}</td>
           <td class="p-1.5 border border-slate-300 text-center font-bold">${esc(it.cantidad.toLocaleString('es-CO'))} ${esc(it.unidad)}</td>
-          <td class="p-1.5 border border-slate-300 text-right">${it.precioUnitario > 0 ? `$ ${it.precioUnitario.toLocaleString('es-CO')}` : 'Sin pactar'}</td>
+          <td class="p-1.5 border border-slate-300 text-right">${esCortePropio(it) && !(it.precioUnitario > 0) ? 'Lo discrimina Admin.' : (it.precioUnitario > 0 ? `$ ${it.precioUnitario.toLocaleString('es-CO')}` : 'Sin pactar')}</td>
           <td class="p-1.5 border border-slate-300 text-right font-bold text-emerald-800">${sub > 0 ? `$ ${sub.toLocaleString('es-CO')}` : '-'}</td>
           <td class="p-1.5 border border-slate-300 font-semibold">${esc(it.clienteDestino)}</td>
           <td class="p-1.5 border border-slate-300 text-[10px]">${esc(it.condicion || 'Estándar')}</td>
@@ -4873,7 +5272,7 @@ window.previsualizarWhatsAppProveedorActual = function() {
     const c = parsearNumeroMiles(f.cantidad);
     const pUnit = parsearNumeroMiles(f.precioUnitario);
     if (f.producto.trim() && c > 0) {
-      if (pUnit <= 0) {
+      if (!esCortePropio(f) && pUnit <= 0) {
         sinPrecio.push(f.producto.trim());
       } else {
         itemsTemp.push({
@@ -4939,9 +5338,14 @@ function abrirModalConObjetoPedidoWA(pedObj) {
   const inputTelPrueba = document.getElementById("inputTelefonoPruebaWhatsApp");
 
   if (txt) txt.value = construirMensajeWhatsAppTercero(pedObj);
-  if (lblTel) lblTel.innerText = pedObj.proveedor.contacto || "Sin teléfono registrado";
+  if (lblTel) {
+    const telReal = pedObj.proveedor.contacto || "Sin teléfono registrado";
+    lblTel.innerText = TELEFONO_PRUEBAS_AGRICULTORES_WA
+      ? `${TELEFONO_PRUEBAS_AGRICULTORES_WA} (🧪 Pruebas · real: ${telReal})`
+      : telReal;
+  }
   if (inputTelPrueba) {
-    const guardado = localStorage.getItem("agri_mi_whatsapp_prueba") || "";
+    const guardado = TELEFONO_PRUEBAS_AGRICULTORES_WA || localStorage.getItem("agri_mi_whatsapp_prueba") || "";
     if (guardado && !inputTelPrueba.value) inputTelPrueba.value = guardado;
   }
   if (modal) modal.classList.remove("hidden");
@@ -4981,7 +5385,7 @@ window.enviarWhatsAppTerceroModoPrueba = function() {
   localStorage.setItem("agri_mi_whatsapp_prueba", inp.value.trim());
   const mensaje = txt ? txt.value : "";
   const url = `https://wa.me/${telLimpio}?text=${encodeURIComponent(mensaje)}`;
-  window.open(url, "_blank");
+  abrirUrlWhatsApp(url);
   mostrarToast("🧪 Abriendo prueba en tu WhatsApp...");
 };
 
@@ -4991,29 +5395,127 @@ window.enviarWhatsAppTerceroOficial = function() {
   const contactoRaw = pedidoTemporalWhatsAppTercero && pedidoTemporalWhatsAppTercero.proveedor
     ? pedidoTemporalWhatsAppTercero.proveedor.contacto
     : "";
-  const telLimpio = limpiarNumeroTelefonoWA(contactoRaw);
+  const telLimpio = obtenerTelefonoDestinoAgricultorWA(contactoRaw);
 
   if (!telLimpio) {
     const manual = prompt("Este proveedor no tiene número registrado. Ingresa el número de WhatsApp del proveedor (ej. 3101234567):");
     const manualLimpio = limpiarNumeroTelefonoWA(manual);
     if (!manualLimpio) return;
-    window.open(`https://wa.me/${manualLimpio}?text=${encodeURIComponent(mensaje)}`, "_blank");
+    abrirUrlWhatsApp(`https://wa.me/${manualLimpio}?text=${encodeURIComponent(mensaje)}`);
     return;
   }
-  window.open(`https://wa.me/${telLimpio}?text=${encodeURIComponent(mensaje)}`, "_blank");
-  mostrarToast("📲 Abriendo WhatsApp del proveedor...");
+  abrirUrlWhatsApp(`https://wa.me/${telLimpio}?text=${encodeURIComponent(mensaje)}`);
+  mostrarToast(TELEFONO_PRUEBAS_AGRICULTORES_WA
+    ? `📲 Abriendo WhatsApp de pruebas (${TELEFONO_PRUEBAS_AGRICULTORES_WA})...`
+    : "📲 Abriendo WhatsApp del proveedor...");
 };
 
 // ============================================================================
-// 📲 ITEM MASIVO: UN SOLO BOTÓN PARA CONFIRMAR A TODOS POR WHATSAPP
+// 📲 ITEM MASIVO: CONFIRMACIÓN COLECTIVA Y UNO POR UNO POR WHATSAPP
 // ============================================================================
+window.construirMensajeConfirmacionColectivaWA = function(pedidosLista) {
+  const pedidos = [...(pedidosLista || [])].sort((a, b) =>
+    ((a.proveedor && a.proveedor.horaPlanta) || "99:99").localeCompare((b.proveedor && b.proveedor.horaPlanta) || "99:99")
+  );
+  const fechaLarga = formatearFechaLargaEspanol(estado.fecha);
+  let solicitadoPor = (estado.perfilActivo && PERFILES[estado.perfilActivo])
+    ? PERFILES[estado.perfilActivo].nombre
+    : "Compras Makand";
+  if (solicitadoPor.toLowerCase().includes("claudia")) {
+    solicitadoPor = "María Claudia Márquez";
+  }
+
+  const bloques = pedidos.map((ped, idx) => {
+    const prov = ped.proveedor || {};
+    const hora = formatearHoraAmPmEspanol(prov.horaPlanta || "11:00");
+    const transp = capitalizarTexto(prov.responsableTransporte || "Tercero");
+    const telReal = prov.contacto ? ` · Tel: ${prov.contacto}` : "";
+    const lineas = [`*${idx + 1}. ${prov.nombreComun || "Proveedor"}* (${hora} · ${transp}${telReal})`];
+
+    (ped.items || []).forEach(it => {
+      const esBrocoli = esProductoBrocoli(it.producto);
+      const nom = esBrocoli && it.modalidadBrocoli
+        ? `${it.producto} (${etiquetaOrigenBrocoli(it).toLowerCase()})`
+        : it.producto;
+      const unidadMin = normalizarUnidadMedida(it.unidad || "unidades").toLowerCase();
+      const dest = (it.clienteDestino && it.clienteDestino !== "General / Planta")
+        ? ` [Destino: ${it.clienteDestino}]`
+        : "";
+      lineas.push(`   • ${nom}: ${fmtMiles(it.cantidad)} ${unidadMin}${dest}`);
+      lineasCortePropio(it).forEach(l => lineas.push(`     ${l}`));
+      if (it.observaciones && it.observaciones.trim()) {
+        lineas.push(`     ${esBrocoli ? "Especificaciones" : "Presentación"}: ${it.observaciones.trim()}`);
+      }
+    });
+    return lineas.join("\n");
+  });
+
+  return [
+    `CONFIRMACIÓN COLECTIVA DE PEDIDOS — MAKAND`,
+    `Fecha de entrega: ${fechaLarga}`,
+    `Solicitado por: ${solicitadoPor}`,
+    `Total de pedidos: ${pedidos.length}`,
+    ``,
+    ...bloques,
+    ``,
+    `Agradecemos confirmar disponibilidad de cantidades y cumplimiento del horario respondiendo con la palabra CONFIRMO.`,
+    `En caso de presentarse alguna novedad, por favor informarla oportunamente.`
+  ].join("\n");
+};
+
+window.copiarConfirmacionColectivaWhatsApp = function() {
+  const pedidos = obtenerPedidosHoyFiltradosParaWA();
+  if (pedidos.length === 0) {
+    alert("No hay pedidos ingresados para hoy.");
+    return;
+  }
+  const mensaje = construirMensajeConfirmacionColectivaWA(pedidos);
+  if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(mensaje).then(() => {
+      mostrarToast("📋 Confirmación colectiva copiada al portapapeles");
+    }).catch(() => {});
+  }
+};
+
+window.enviarConfirmacionColectivaWhatsApp = function() {
+  const pedidos = obtenerPedidosHoyFiltradosParaWA();
+  if (pedidos.length === 0) {
+    alert("No hay pedidos ingresados hoy para confirmar.");
+    return;
+  }
+
+  const mensaje = construirMensajeConfirmacionColectivaWA(pedidos);
+  if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(mensaje).catch(() => {});
+  }
+
+  const inputTelPrueba = document.getElementById("inputTelefonoPruebaMasivo");
+  const telDestino = TELEFONO_PRUEBAS_AGRICULTORES_WA
+    ? obtenerTelefonoDestinoAgricultorWA("")
+    : limpiarNumeroTelefonoWA(inputTelPrueba ? inputTelPrueba.value : "");
+
+  const baseWa = telDestino ? `https://wa.me/${telDestino}` : `https://wa.me/`;
+  const codificado = encodeURIComponent(mensaje);
+  if (codificado.length > 7500) {
+    const aviso = `Confirmación colectiva (${pedidos.length} pedidos) copiada al portapapeles. Pégala en el chat si aparece incompleta.`;
+    abrirUrlWhatsApp(`${baseWa}?text=${encodeURIComponent(mensaje.slice(0, 1200) + "\n...\n(Texto completo copiado al portapapeles, pégalo aquí)")}`);
+    mostrarToast(`📋 ${aviso}`);
+  } else {
+    abrirUrlWhatsApp(`${baseWa}?text=${codificado}`);
+    mostrarToast(TELEFONO_PRUEBAS_AGRICULTORES_WA
+      ? `📲 Confirmación colectiva (${pedidos.length} pedidos) al ${TELEFONO_PRUEBAS_AGRICULTORES_WA}`
+      : `📲 Confirmación colectiva lista en WhatsApp (${pedidos.length} pedidos)`);
+  }
+  cerrarModalConfirmarATodosWhatsApp();
+};
+
 window.abrirModalConfirmarATodosWhatsApp = function() {
   const modal = document.getElementById("modalConfirmarATodosWhatsApp");
   if (!modal) return;
 
   const inputTelPrueba = document.getElementById("inputTelefonoPruebaMasivo");
   if (inputTelPrueba) {
-    const miTelGuardado = localStorage.getItem("agri_mi_whatsapp_prueba") || "";
+    const miTelGuardado = TELEFONO_PRUEBAS_AGRICULTORES_WA || localStorage.getItem("agri_mi_whatsapp_prueba") || "";
     if (miTelGuardado && !inputTelPrueba.value) {
       inputTelPrueba.value = miTelGuardado;
     }
@@ -5075,7 +5577,9 @@ function renderizarListaModalMasivoWA() {
 
   contenedor.innerHTML = pedidos.map((ped, index) => {
     const contactoProveedor = ped.proveedor.contacto || "Sin teléfono";
-    const destinoMostrar = esPrueba ? `Mi WhatsApp (${miTelPrueba || 'Falta número'})` : `Contacto proveedor: ${contactoProveedor}`;
+    const destinoMostrar = TELEFONO_PRUEBAS_AGRICULTORES_WA
+      ? `🧪 Pruebas: ${TELEFONO_PRUEBAS_AGRICULTORES_WA} (real: ${contactoProveedor})`
+      : (esPrueba ? `Mi WhatsApp (${miTelPrueba || 'Falta número'})` : `Contacto proveedor: ${contactoProveedor}`);
     const productosTexto = (ped.items || []).map(it => `${esc(it.producto)} (${fmtMiles(it.cantidad)} ${esc(it.unidad)})`).join(", ");
 
     return `
@@ -5111,7 +5615,9 @@ window.enviarConfirmacionIndividualDesdeMasivo = function(idPedido) {
   const inputTelPrueba = document.getElementById("inputTelefonoPruebaMasivo");
   
   let telDestino = "";
-  if (esPrueba) {
+  if (TELEFONO_PRUEBAS_AGRICULTORES_WA) {
+    telDestino = obtenerTelefonoDestinoAgricultorWA(ped.proveedor.contacto);
+  } else if (esPrueba) {
     telDestino = limpiarNumeroTelefonoWA(inputTelPrueba ? inputTelPrueba.value : "");
     if (!telDestino || telDestino.length < 10) {
       alert("Por favor escribe tu número de WhatsApp para la prueba (ej. 3001234567).");
@@ -5130,8 +5636,8 @@ window.enviarConfirmacionIndividualDesdeMasivo = function(idPedido) {
 
   const mensaje = construirMensajeWhatsAppTercero(ped);
   const url = `https://wa.me/${telDestino}?text=${encodeURIComponent(mensaje)}`;
-  window.open(url, "_blank");
-  mostrarToast(`📲 Enviando a ${esPrueba ? 'tu WhatsApp (Modo Prueba)' : ped.proveedor.nombreComun}...`);
+  abrirUrlWhatsApp(url);
+  mostrarToast(`📲 Enviando a ${TELEFONO_PRUEBAS_AGRICULTORES_WA ? `pruebas (${TELEFONO_PRUEBAS_AGRICULTORES_WA})` : (esPrueba ? 'tu WhatsApp (Modo Prueba)' : ped.proveedor.nombreComun)}...`);
 };
 
 window.iniciarEnvioSecuencialMasivoWA = function() {
@@ -5143,7 +5649,7 @@ window.iniciarEnvioSecuencialMasivoWA = function() {
 
   const esPrueba = document.getElementById("radioMasivoPrueba")?.checked;
   const inputTelPrueba = document.getElementById("inputTelefonoPruebaMasivo");
-  if (esPrueba) {
+  if (!TELEFONO_PRUEBAS_AGRICULTORES_WA && esPrueba) {
     const miTel = limpiarNumeroTelefonoWA(inputTelPrueba ? inputTelPrueba.value : "");
     if (!miTel || miTel.length < 10) {
       alert("Por favor escribe tu número de WhatsApp para la prueba (ej. 3001234567).");
@@ -5165,7 +5671,9 @@ window.iniciarEnvioSecuencialMasivoWA = function() {
     indexActual++;
 
     let telDestino = "";
-    if (esPrueba) {
+    if (TELEFONO_PRUEBAS_AGRICULTORES_WA) {
+      telDestino = obtenerTelefonoDestinoAgricultorWA(ped.proveedor.contacto);
+    } else if (esPrueba) {
       telDestino = limpiarNumeroTelefonoWA(inputTelPrueba.value);
     } else {
       telDestino = limpiarNumeroTelefonoWA(ped.proveedor.contacto);
@@ -5182,7 +5690,7 @@ window.iniciarEnvioSecuencialMasivoWA = function() {
     }
 
     const url = `https://wa.me/${telDestino}?text=${encodeURIComponent(mensaje)}`;
-    window.open(url, "_blank");
+    abrirUrlWhatsApp(url);
 
     if (indexActual < pedidos.length) {
       setTimeout(() => {
@@ -5203,9 +5711,11 @@ window.iniciarEnvioSecuencialMasivoWA = function() {
 // ➕ ITEM 7: HACER PEDIDO A UN PROVEEDOR NO AGREGADO
 // Solicita: Nombres, Apellidos, Número de Teléfono, Producto y Precio Unitario
 // ============================================================================
-window.abrirModalProveedorNoAgregado = function() {
+window.abrirModalProveedorNoAgregado = function(productoPrellenado = "") {
   const modal = document.getElementById("modalProveedorNoAgregado");
   if (!modal) return;
+  const inpProd = document.getElementById("inputNuevoProvProducto");
+  if (inpProd && productoPrellenado) { inpProd.value = productoPrellenado; verificarSiNuevoProvEsBrocoli(productoPrellenado); }
   modal.classList.remove("hidden");
   setTimeout(() => {
     const inp = document.getElementById("inputNuevoProvNombres");
@@ -5246,21 +5756,21 @@ window.guardarPedidoProveedorNoAgregado = function() {
   const producto = (document.getElementById("inputNuevoProvProducto")?.value || "").trim();
   const precioUnit = parsearNumeroMiles(document.getElementById("inputNuevoProvPrecio")?.value);
   const cantidad = parsearNumeroMiles(document.getElementById("inputNuevoProvCantidad")?.value);
-  const unidad = document.getElementById("selectNuevoProvUnidad")?.value || "CANASTILLA";
+  const unidad = normalizarUnidadMedida(document.getElementById("selectNuevoProvUnidad")?.value || "Cajas");
   const clienteDestino = document.getElementById("selectNuevoProvCliente")?.value || "General / Planta";
   const horaPlanta = document.getElementById("inputNuevoProvHora")?.value || "11:00";
   const guardarEnCatalogo = document.getElementById("chkGuardarNuevoProvEnCatalogo")?.checked;
-
-  if (!nombres || !apellidos || !telefono || !producto || precioUnit <= 0 || cantidad <= 0) {
-    alert("⚠️ Por favor completa todos los datos obligatorios del proveedor no agregado:\n\n• Nombres\n• Apellidos\n• Número de Teléfono\n• Producto\n• Precio Unitario ($)\n• Cantidad");
-    return;
-  }
 
   const nombreCompleto = `${nombres} ${apellidos}`.trim();
   const prodLower = producto.toLowerCase();
   const esBrocoli = prodLower.includes("brócoli") || prodLower.includes("brocoli");
   const modBrocoli = esBrocoli ? (document.getElementById("selectNuevoProvBrocoliModalidad")?.value || "por cajas") : "";
   const esCorte = esBrocoli && modBrocoli === "por corte";
+
+  if (!nombres || !apellidos || !telefono || !producto || (!esCorte && precioUnit <= 0) || cantidad <= 0) {
+    alert("⚠️ Por favor completa todos los datos obligatorios del proveedor no agregado:\n\n• Nombres\n• Apellidos\n• Número de Teléfono\n• Producto\n• Precio Unitario ($)\n• Cantidad");
+    return;
+  }
   const corteProv = (document.getElementById("inputNuevoProvCorteProveedor")?.value || "").trim();
   const corteNum = (document.getElementById("inputNuevoProvCorteNumero")?.value || "").trim();
   const corteLug = (document.getElementById("inputNuevoProvCorteLugar")?.value || "").trim();
@@ -5359,6 +5869,7 @@ window.guardarPedidoProveedorNoAgregado = function() {
   });
 
   cerrarModalProveedorNoAgregado();
+  estado.productoSencilloActivo = null;
   renderizarSelectFiltroProductos();
   renderizarSemaforoCobertura();
   renderizarListaProveedoresSugeridos();

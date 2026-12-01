@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icono.svg">
   <title>Makand Pedidos - Abastecimiento y Despachos</title>
   <!-- Estilos Tailwind compilados y servidos desde la propia app (sin depender de un CDN externo) -->
-  <link rel="stylesheet" href="tailwind.css?v=7.7">
+  <link rel="stylesheet" href="tailwind.css?v=8.0">
   <style>
     /* 🛡️ CRITICAL CSS Y PROTECCIÓN CONTRA CAÍDAS DE CDN EN MÓVIL (iOS / Android) */
     /* Respaldo: tamaño del logo aunque los estilos tarden o fallen */
@@ -161,12 +161,16 @@
 
     /* ===== MODO SENCILLO (perfil de la Sra. María Claudia): letra grande, pocos botones y palabras claras ===== */
     .solo-sencillo { display: none; }
+    .solo-sencillo-block { display: none; }
     body.modo-sencillo .solo-sencillo { display: inline; }
+    body.modo-sencillo .solo-sencillo-block { display: block; }
     body.modo-sencillo .solo-normal { display: none; }
     body:not(.modo-sencillo) #inicioSencillo { display: none; }
     body.modo-sencillo [data-avanzado] { display: none !important; }
     body.modo-sencillo.pedido-abierto #inicioSencillo,
-    body.modo-sencillo.pedido-abierto #cardBuscarProveedor { display: none; }
+    body.modo-sencillo.pedido-abierto #cardBuscarProveedor,
+    body.modo-sencillo.producto-abierto #bloqueEnviarSencillo,
+    body.modo-sencillo.producto-abierto #cardBuscarProveedor { display: none; }
     body.modo-sencillo { font-size: 18px; }
     body.modo-sencillo .text-xs, body.modo-sencillo .text-\[9px\], body.modo-sencillo .text-\[10px\], body.modo-sencillo .text-\[11px\] { font-size: 16px !important; line-height: 1.4 !important; }
     body.modo-sencillo .text-sm { font-size: 18px !important; }
@@ -331,7 +335,8 @@
         <button type="button" onclick="enviarExcelPorWhatsApp()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 px-4 text-base font-bold flex items-center justify-center gap-2">
           <span>📲</span> Enviar por WhatsApp
         </button>
-        <p class="hidden sm:block text-xs text-slate-500 text-center">Se abre WhatsApp con el archivo adjunto y tú eliges el grupo.</p>
+        <p class="sm:hidden text-xs text-slate-500 text-center">En celular adjunta el Excel para elegir el grupo en WhatsApp (si tu navegador no permite adjuntar directo, lo descarga y abre WhatsApp).</p>
+        <p class="hidden sm:block text-xs text-slate-500 text-center">En computador descarga el Excel automáticamente y abre WhatsApp para que elijas el grupo y lo adjuntes.</p>
         <div class="flex gap-2">
           <button type="button" onclick="descargarExcelRevisado()" class="flex-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold">📥 Descargar el Excel</button>
           <button type="button" onclick="cerrarRevisarExcel()" class="flex-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold">Cerrar</button>
@@ -414,16 +419,16 @@
           <span class="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-base shadow-2xs">🥦</span>
           <div>
             <div class="flex items-center gap-2">
-              <h2 class="text-xs sm:text-sm font-extrabold text-slate-900">Cobertura y Portafolio de Productos Hoy</h2>
+              <h2 class="text-xs sm:text-sm font-extrabold text-slate-900">Pedidos por Producto — Portafolio de Hoy</h2>
               <span id="lblSemaforoResumen" class="text-[10px] sm:text-[11px] font-black text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200/90">
                 0 Pedidos
               </span>
             </div>
-            <p class="text-[10px] text-slate-500 hidden sm:block">Toca cualquier hortaliza para ver qué Aliados la tienen pactada y su precio</p>
+            <p class="text-[10px] text-slate-500">Selecciona el producto del cual quieres hacer el pedido</p>
           </div>
         </div>
         <button type="button" onclick="toggleSemaforoMobile()" class="text-xs text-slate-600 hover:text-slate-950 font-bold bg-slate-100/90 hover:bg-slate-200/80 border border-slate-200/80 px-3 py-1.5 rounded-xl transition active:scale-95 flex items-center gap-1.5">
-          <span id="lblIconoSemaforo">▼</span> <span class="hidden sm:inline">Portafolio</span>
+          <span id="lblIconoSemaforo">▲</span> <span class="hidden sm:inline">Portafolio</span>
         </button>
       </div>
 
@@ -474,18 +479,19 @@
       <!-- ========================================== -->
       <section id="seccionCaptura" class="w-full lg:col-span-6 space-y-4">
 
-        <!-- INICIO SENCILLO (solo perfil de la Sra. María Claudia): lista grande de proveedores del día -->
-        <section id="inicioSencillo" class="space-y-4" aria-label="Elegir a quién pedir">
+        <!-- INICIO SENCILLO (solo perfil de la Sra. María Claudia): pedidos por producto -->
+        <section id="inicioSencillo" class="space-y-4" aria-label="Elegir qué producto pedir">
           <div>
             <h2 id="saludoSencillo" class="text-2xl font-bold text-slate-900">Hola</h2>
             <p id="fechaSencilla" class="text-lg text-slate-600"></p>
           </div>
           <div id="listaProveedoresSencilla" class="space-y-3"></div>
-          <div class="bg-white border-2 border-slate-300 rounded-2xl p-4 space-y-3">
+          <div id="bloqueEnviarSencillo" class="bg-white border-2 border-slate-300 rounded-2xl p-4 space-y-3">
             <h3 class="text-xl font-bold text-slate-900">Enviar los pedidos de hoy</h3>
             <p class="text-base text-slate-600">Primero los revisas y luego eliges el grupo de WhatsApp.</p>
             <button type="button" onclick="revisarYEnviarExcel('planta')" class="w-full bg-emerald-600 text-white rounded-xl py-3 px-4 text-lg font-bold text-left">📲 Excel para Planta</button>
             <button type="button" onclick="revisarYEnviarExcel('admin')" class="w-full bg-emerald-600 text-white rounded-xl py-3 px-4 text-lg font-bold text-left">📲 Excel para Administración</button>
+            <button type="button" onclick="enviarConfirmacionColectivaWhatsApp()" class="w-full bg-slate-900 text-white rounded-xl py-3 px-4 text-lg font-bold text-left">📲 Confirmar todos los pedidos (WhatsApp colectivo)<span class="block text-sm font-normal text-slate-300">Un solo mensaje con todos los pedidos · Pruebas al 3232205036</span></button>
           </div>
         </section>
 
@@ -495,7 +501,7 @@
             <div class="flex items-center gap-2">
               <span class="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center text-xs font-black">🔍</span>
               <label for="inputBuscarProveedor" class="block text-xs sm:text-sm font-extrabold text-slate-900">
-                <span class="solo-normal">Seleccionar Aliado o Razón Social</span><span class="solo-sencillo">¿No lo ves en la lista? Búscalo aquí</span>
+                <span class="solo-normal">Seleccionar Aliado o Razón Social</span><span class="solo-sencillo">¿Necesitas otro producto o proveedor? Búscalo aquí</span>
               </label>
             </div>
             <button 
@@ -537,13 +543,13 @@
           <!-- FICHA INTEGRADA: NOMBRE + FACTURACIÓN + CANCELAR -->
           <div class="bg-gradient-to-br from-slate-50 to-slate-100/70 border border-slate-200/90 rounded-2xl p-3.5 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 pb-2.5">
-              <div class="flex items-center gap-2">
+              <div class="min-w-0"><p id="lblProductoSencilloHeader" class="solo-sencillo-block text-xl font-bold text-emerald-800 leading-tight"></p><div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20"></span>
                 <span class="text-sm sm:text-base font-black text-slate-900 tracking-tight" id="lblProvNombre">Nombre Aliado</span>
-                <span data-avanzado class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">Ficha Activa</span>
+                <span data-avanzado class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">Ficha Activa</span></div>
               </div>
               <button type="button" onclick="cancelarCapturaProveedor()" class="text-slate-500 hover:text-rose-600 bg-white border border-slate-200/90 hover:border-rose-300 px-3 py-1 rounded-xl text-xs font-bold transition active:scale-95 shadow-2xs" title="Cerrar y limpiar formulario">
-                ✕ <span class="solo-normal">Cerrar Ficha</span><span class="solo-sencillo">Volver</span>
+                <span class="solo-normal">✕ Cerrar Ficha</span><span class="solo-sencillo">← Volver</span>
               </button>
             </div>
 
@@ -610,9 +616,9 @@
           <div class="space-y-2.5">
             <div class="flex items-center justify-between">
               <h4 class="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                <span>🥬</span> Productos Pactados con este Proveedor:
+                <span>🥬</span> <span class="solo-normal">Productos Pactados con este Proveedor:</span><span class="solo-sencillo">Datos del pedido:</span>
               </h4>
-              <button type="button" onclick="agregarFilaLibre()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-xl font-extrabold flex items-center gap-1 active:scale-95 transition">
+              <button type="button" data-avanzado onclick="agregarFilaLibre()" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-xl font-extrabold flex items-center gap-1 active:scale-95 transition">
                 <span>➕</span> Agregar otro producto
               </button>
             </div>
@@ -703,7 +709,7 @@
                 class="bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-black px-2.5 sm:px-3.5 py-2 rounded-xl text-xs transition shadow-sm flex items-center gap-1.5 active:scale-95 min-h-[38px]"
                 title="Confirmar pedidos a todos los Aliados por WhatsApp (con modo prueba a tu número)"
               >
-                <span>📲</span> <span class="hidden sm:inline">Confirmar a Todos</span><span class="sm:hidden">A Todos</span>
+                <span>📲</span> <span class="hidden sm:inline">Confirmar Colectivo / Todos</span><span class="sm:hidden">Colectivo</span>
               </button>
             </div>
           </div>
@@ -1286,13 +1292,14 @@
           <div>
             <label class="block font-bold text-slate-700 mb-1">📦 Unidad:</label>
             <select id="selectNuevoProvUnidad" class="w-full h-11 px-2 rounded-xl border border-slate-300 font-bold text-slate-800 bg-white">
+              <option value="Cajas">Cajas</option>
               <option value="CANASTILLA">CANASTILLA</option>
               <option value="Caja x 6">Caja x 6</option>
               <option value="UNIDADES">UNIDADES</option>
               <option value="DOCENAS">DOCENAS</option>
               <option value="KILOS">KILOS</option>
               <option value="ATADOS">ATADOS</option>
-              <option value=" BULTOS">BULTOS</option>
+              <option value="BULTOS">BULTOS</option>
             </select>
           </div>
           <div>
@@ -1472,6 +1479,7 @@
           </label>
         </div>
 
+        <p class="text-[11px] font-bold text-amber-950 bg-amber-100 border border-amber-300 rounded-xl px-3 py-1.5">🧪 Modo pruebas activo: todas las confirmaciones a agricultores salen al <strong>3232205036</strong>.</p>
         <div id="cajaTelefonoPruebaMasivo" class="pt-1 flex flex-col sm:flex-row gap-2 items-center">
           <span class="text-xs font-bold text-amber-900 shrink-0">📱 Tu WhatsApp de prueba:</span>
           <input 
@@ -1490,12 +1498,15 @@
 
       <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
         <p class="text-[11px] text-slate-500" id="lblResumenMasivoWA">0 Aliados listos para confirmar</p>
-        <div class="flex items-center gap-2">
-          <button type="button" onclick="cerrarModalConfirmarATodosWhatsApp()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-4 py-2.5 rounded-xl text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="cerrarModalConfirmarATodosWhatsApp()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3 py-2.5 rounded-xl text-xs">
             Cerrar
           </button>
-          <button type="button" onclick="iniciarEnvioSecuencialMasivoWA()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black px-5 py-2.5 rounded-xl text-xs uppercase tracking-wider shadow-md flex items-center gap-1.5">
-            <span>🚀</span> Enviar Uno Tras Otro
+          <button type="button" onclick="iniciarEnvioSecuencialMasivoWA()" class="bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold px-3 py-2.5 rounded-xl text-xs">
+            Uno por uno
+          </button>
+          <button type="button" onclick="enviarConfirmacionColectivaWhatsApp()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-98 text-white font-black px-4 py-2.5 rounded-xl text-xs uppercase tracking-wider shadow-md flex items-center gap-1.5">
+            <span>📲</span> Confirmar Colectivamente (1 mensaje)
           </button>
         </div>
       </div>
@@ -1724,11 +1735,11 @@
       document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
     }
   </script>
-  <script src="supabase.min.js?v=7.7"></script>
-  <script src="config-supabase.js?v=7.7"></script>
-  <script src="proveedores_datos.js?v=7.7"></script>
-  <script src="app.js?v=7.7"></script>
-  <script src="nube-supabase.js?v=7.7"></script>
+  <script src="supabase.min.js?v=8.0"></script>
+  <script src="config-supabase.js?v=8.0"></script>
+  <script src="proveedores_datos.js?v=8.0"></script>
+  <script src="app.js?v=8.0"></script>
+  <script src="nube-supabase.js?v=8.0"></script>
 
   <script>
     window.abrirModalCelular = function() { document.getElementById("modalCelular").classList.remove("hidden"); };
@@ -1755,11 +1766,11 @@
     window.cerrarMenuMovil = function() { document.getElementById("menuMovil").classList.add("hidden"); };
     window.menuMovilIr = function(fn) { cerrarMenuMovil(); fn(); };
 
-    // En el celular, el portafolio de productos empieza plegado para ver antes lo importante
+    // El portafolio por productos permanece abierto en móvil y escritorio para pedir directamente por producto
     document.addEventListener("DOMContentLoaded", function() {
       if (window.innerWidth < 640) {
         var s = document.getElementById("contenedorSemaforo"), i = document.getElementById("lblIconoSemaforo");
-        if (s) { s.classList.add("hidden"); if (i) i.innerText = "▼"; }
+        if (s) { s.classList.remove("hidden"); if (i) i.innerText = "▲"; }
       }
     });
 
