@@ -10,6 +10,15 @@ function jsArg(v) {
   return esc(JSON.stringify(String(v ?? "")));
 }
 
+function obtenerFechaLocalISO(deltaDias = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + deltaDias);
+  const anio = d.getFullYear();
+  const mes = String(d.getMonth() + 1).padStart(2, "0");
+  const dia = String(d.getDate()).padStart(2, "0");
+  return `${anio}-${mes}-${dia}`;
+}
+
 // 🔇 Confirmación WhatsApp a agricultores desactivada temporalmente (evita riesgo de baneo por spam).
 // Para reactivarla a futuro, cambia este valor a true.
 const HABILITAR_CONFIRMACION_WA_AGRICULTORES = false;
@@ -292,7 +301,7 @@ let estado = {
   catalogo: [],
   pedidos: [],
   entregas: [],
-  fecha: new Date().toISOString().split('T')[0],
+  fecha: obtenerFechaLocalISO(1),
   esFestivo: false,
   perfilActivo: null,
   proveedorSeleccionado: null,
@@ -586,7 +595,15 @@ function renderizarInicioSencillo() {
   const fechaTxt = document.getElementById("fechaSencilla");
   const dia = obtenerNombreDiaSemana(estado.fecha);
   if (saludo) saludo.innerText = "Hola, María Claudia";
-  if (fechaTxt) fechaTxt.innerText = `Hoy es ${dia.toLowerCase()}, ${formatearFechaLargaEspanol(estado.fecha)}`;
+  if (fechaTxt) {
+    if (estado.fecha === obtenerFechaLocalISO(1)) {
+      fechaTxt.innerText = `Entrega para mañana, ${dia.toLowerCase()} ${formatearFechaLargaEspanol(estado.fecha)}`;
+    } else if (estado.fecha === obtenerFechaLocalISO(0)) {
+      fechaTxt.innerText = `Entrega para hoy, ${dia.toLowerCase()} ${formatearFechaLargaEspanol(estado.fecha)}`;
+    } else {
+      fechaTxt.innerText = `Entrega para el ${dia.toLowerCase()}, ${formatearFechaLargaEspanol(estado.fecha)}`;
+    }
+  }
 
   const grupos = obtenerProductosSencilloClaudia(dia);
   const grupoActivo = estado.productoSencilloActivo
@@ -722,16 +739,16 @@ function renderizarInicioSencillo() {
   const textoAvance = gruposHoy.length === 0
     ? ""
     : (totalPedidos === gruposHoy.length
-        ? `<p class="text-base font-bold text-emerald-800">✓ Ya pediste todos los productos de hoy (${totalPedidos} de ${gruposHoy.length})</p>`
-        : `<p class="text-base text-slate-600">${totalPedidos} de ${gruposHoy.length} productos pedidos hoy</p>`);
+        ? `<p class="text-base font-bold text-emerald-800">✓ Ya pediste todos los productos (${totalPedidos} de ${gruposHoy.length})</p>`
+        : `<p class="text-base text-slate-600">${totalPedidos} de ${gruposHoy.length} productos pedidos</p>`);
 
   const bloqueHoy = gruposHoy.length > 0
     ? `<div class="space-y-1">
-         <h3 class="text-xl font-bold text-slate-900">¿Qué producto vas a pedir hoy?</h3>
+         <h3 class="text-xl font-bold text-slate-900">¿Qué producto vas a pedir?</h3>
          ${textoAvance}
        </div>
        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${gruposHoy.map(botonProducto).join("")}</div>`
-    : `<div class="bg-white border-2 border-slate-300 rounded-2xl p-4 text-lg text-slate-700">Hoy no hay productos programados. Si necesitas pedir, mira "Otros productos".</div>`;
+    : `<div class="bg-white border-2 border-slate-300 rounded-2xl p-4 text-lg text-slate-700">No hay productos programados para este día. Si necesitas pedir, mira "Otros productos".</div>`;
 
   const bloqueOtros = gruposOtros.length > 0
     ? `<details class="bg-white border-2 border-slate-300 rounded-2xl p-4">
@@ -1058,9 +1075,12 @@ window.toggleRecargoFestivoEnFila = function(index, checked) {
 function actualizarIndicadorDiaSemana() {
   const dia = obtenerNombreDiaSemana(estado.fecha);
   const badgeDia = document.getElementById("badgeDiaSemana");
-  const hoyIso = new Date().toISOString().split('T')[0];
+  const hoyIso = obtenerFechaLocalISO(0);
+  const mananaIso = obtenerFechaLocalISO(1);
   if (badgeDia) {
-    badgeDia.innerText = (estado.fecha === hoyIso) ? `📅 Hoy (${dia})` : `📅 ${dia}`;
+    if (estado.fecha === mananaIso) badgeDia.innerText = `📅 Mañana (${dia})`;
+    else if (estado.fecha === hoyIso) badgeDia.innerText = `📅 Hoy (${dia})`;
+    else badgeDia.innerText = `📅 ${dia}`;
   }
   estado.esFestivo = cargarEstadoFestivoDeFecha(estado.fecha);
   actualizarUICheckFestivo();
@@ -1095,7 +1115,7 @@ window.cambiarFechaRelativa = function(deltaDias) {
 };
 
 window.irAHoy = function() {
-  estado.fecha = new Date().toISOString().split('T')[0]; estado.productoSencilloActivo = null;
+  estado.fecha = obtenerFechaLocalISO(1); estado.productoSencilloActivo = null;
   const inputFecha = document.getElementById("inputFecha");
   if (inputFecha) inputFecha.value = estado.fecha;
   actualizarIndicadorDiaSemana();
@@ -1105,8 +1125,9 @@ window.irAHoy = function() {
   renderizarPedidosDelDia();
   renderizarBuzonEntregas();
   if (typeof verificarAlertaQuincenalMC === "function") verificarAlertaQuincenalMC(false);
-  mostrarToast("📅 Fecha establecida en Hoy");
+  mostrarToast("📅 Fecha de entrega establecida en Mañana");
 };
+window.irAManana = window.irAHoy;
 
 // ==========================================
 // VISTA UNIFICADA MÓVIL Y DESKTOP
@@ -2792,7 +2813,7 @@ function renderizarPedidosDelDia() {
     contenedor.innerHTML = `
       <div class="text-center py-12 text-slate-400 surface-card rounded-3xl p-6 sm:p-8">
         <div class="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-3xl mx-auto mb-3 shadow-inner">📦</div>
-        <p class="text-sm sm:text-base font-extrabold text-slate-800">No hay pedidos programados para hoy (${PERFILES[estado.perfilActivo].nombre})</p>
+        <p class="text-sm sm:text-base font-extrabold text-slate-800">No hay pedidos programados para esta fecha (${PERFILES[estado.perfilActivo].nombre})</p>
         <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto"><span class="solo-normal">Selecciona un Aliado en el buscador o haz clic en un producto del semáforo superior para comenzar.</span><span class="solo-sencillo">Toca un producto en la lista para empezar.</span></p>
       </div>
     `;
