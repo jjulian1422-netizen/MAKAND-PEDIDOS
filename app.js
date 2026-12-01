@@ -40,17 +40,43 @@ function esDispositivoMovil() {
   return /Android|iPhone|iPad|iPod|Mobile|IEMobile|Opera Mini/i.test(ua) || Boolean(touch);
 }
 
-// Abre WhatsApp de forma confiable en cualquier navegador/dispositivo (evita bloqueos de pop-up en Safari/iOS/Android/Desktop)
+function construirUrlWhatsAppDirecta(telefono, texto) {
+  const tel = String(telefono || "").replace(/[^0-9]/g, "");
+  const msg = encodeURIComponent(String(texto || ""));
+  if (esDispositivoMovil()) {
+    return tel ? `whatsapp://send?phone=${tel}&text=${msg}` : `whatsapp://send?text=${msg}`;
+  }
+  return tel ? `https://api.whatsapp.com/send?phone=${tel}&text=${msg}` : `https://api.whatsapp.com/send?text=${msg}`;
+}
+
+// Abre WhatsApp de forma confiable en cualquier navegador/dispositivo (en móvil usa esquema nativo para no abrir página de descargar app)
 function abrirUrlWhatsApp(url) {
+  let urlFinal = url;
+  if (esDispositivoMovil() && /^https:\/\/wa\.me\//i.test(urlFinal)) {
+    const m = urlFinal.match(/^https:\/\/wa\.me\/([0-9]*)\??(.*)$/i);
+    if (m) {
+      const tel = m[1] || "";
+      const q = m[2] ? m[2] : "";
+      urlFinal = `whatsapp://send?${tel ? `phone=${tel}${q ? "&" + q : ""}` : q}`;
+    }
+  }
+  if (esDispositivoMovil()) {
+    try {
+      if (typeof window !== "undefined" && window.location) {
+        window.location.href = urlFinal;
+        return true;
+      }
+    } catch (e) {}
+  }
   let ventana = null;
   try {
-    ventana = window.open(url, "_blank", "noopener,noreferrer");
+    ventana = window.open(urlFinal, "_blank", "noopener,noreferrer");
   } catch (e) {}
   if (ventana && !ventana.closed) return true;
   try {
     if (typeof document.createElement === "function" && document.body && typeof document.body.appendChild === "function") {
       const a = document.createElement("a");
-      a.href = url;
+      a.href = urlFinal;
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       a.style.display = "none";
@@ -62,7 +88,7 @@ function abrirUrlWhatsApp(url) {
   } catch (e) {}
   try {
     if (typeof window !== "undefined" && window.location) {
-      window.location.href = url;
+      window.location.href = urlFinal;
       return true;
     }
   } catch (err) {}
@@ -3231,10 +3257,25 @@ window.revisarYEnviarExcel = function(tipo) {
     tabla.innerHTML = `<div class="space-y-3">${bloqueResumen}${bloques}</div>
       <p class="text-sm text-slate-500 mt-2">El archivo de Excel trae además columnas de detalle (razón social, notas y otros datos).</p>`;
   }
+  const panelPost = document.getElementById("panelPostDescargaExcel");
+  const btnEnviar = document.getElementById("btnEnviarExcelWA");
+  const lblAyuda = document.getElementById("lblAyudaEnviarExcel");
+  const btnTexto = document.getElementById("btnCompartirTextoExcel");
+  if (panelPost) panelPost.classList.add("hidden");
+  if (btnEnviar) btnEnviar.classList.remove("hidden");
+  if (lblAyuda) lblAyuda.classList.remove("hidden");
+  if (btnTexto) btnTexto.classList.add("hidden");
+
   const modal = document.getElementById("modalRevisarExcel");
   if (modal) modal.classList.remove("hidden");
 };
 window.cerrarRevisarExcel = function() {
+  const panelPost = document.getElementById("panelPostDescargaExcel");
+  const btnEnviar = document.getElementById("btnEnviarExcelWA");
+  const lblAyuda = document.getElementById("lblAyudaEnviarExcel");
+  if (panelPost) panelPost.classList.add("hidden");
+  if (btnEnviar) btnEnviar.classList.remove("hidden");
+  if (lblAyuda) lblAyuda.classList.remove("hidden");
   const modal = document.getElementById("modalRevisarExcel");
   if (modal) modal.classList.add("hidden");
 };
@@ -3244,6 +3285,37 @@ window.descargarExcelRevisado = function() {
   if (descargarArchivoExcelSeguro(excelPendiente.libro, excelPendiente.nombre)) {
     mostrarToast("📥 Excel descargado");
   }
+};
+
+window.compartirResumenTextoExcel = async function() {
+  if (!excelPendiente) return;
+  const { titulo, pedidos, tipo } = excelPendiente;
+  const esAdmin = tipo === "admin";
+  const fechaLarga = formatearFechaLargaEspanol(estado.fecha);
+  const lineas = [`*${titulo}* · ${fechaLarga}`, ""];
+  (pedidos || []).forEach((p, idx) => {
+    const prov = p.proveedor || {};
+    lineas.push(`${idx + 1}) *${prov.nombreComun || "Proveedor"}* (${prov.horaPlanta || "11:00"})`);
+    (p.items || []).forEach(it => {
+      const cant = `${fmtMiles(it.cantidad)} ${normalizarUnidadMedida(it.unidad || "")}`;
+      const precioTxt = esAdmin && !esCortePropio(it) && Number(it.precioUnitario) > 0
+        ? ` · $${fmtMiles(it.precioUnitario)}`
+        : "";
+      lineas.push(`   • ${it.producto}: ${cant}${precioTxt}`);
+    });
+  });
+  const resumen = lineas.join("\n");
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: titulo, text: resumen });
+      cerrarRevisarExcel();
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+  }
+  abrirUrlWhatsApp(construirUrlWhatsAppDirecta("", resumen));
+  cerrarRevisarExcel();
 };
 
 window.enviarExcelPorWhatsApp = async function() {
@@ -3257,31 +3329,61 @@ window.enviarExcelPorWhatsApp = async function() {
   const datos = XLSX.write(libro, { bookType: "xlsx", type: "array" });
   const bytes = new Uint8Array(datos);
 
-  // Solo en celular (Android / iOS): intentar compartir nativo con el archivo adjunto.
-  // En computador se evita el menú de compartir de Windows/macOS (que no incluye WhatsApp Web): descarga y abre WhatsApp directo.
-  if (esDispositivoMovil() && typeof File !== "undefined" && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+  // En iPhone/Safari (donde navigator.canShare permite adjuntar .xlsx directo), compartir con el archivo adjunto.
+  // En Android Chrome, compartir .xlsx directo suele estar bloqueado por política de archivos; en ese caso pasa abajo.
+  if (esDispositivoMovil() && typeof File !== "undefined" && typeof navigator !== "undefined" && typeof navigator.share === "function" && typeof navigator.canShare === "function") {
     try {
       const archivo = new File([bytes], nombre, {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       });
-      const puedeCompartir = typeof navigator.canShare === "function" ? navigator.canShare({ files: [archivo] }) : true;
-      if (puedeCompartir) {
-        // En iOS WhatsApp mezclar "text" con "files" puede descartar el adjunto; enviar solo files + title
+      if (navigator.canShare({ files: [archivo] })) {
         await navigator.share({ files: [archivo], title: titulo });
         cerrarRevisarExcel();
         mostrarToast("✅ Listo. Elige el grupo en WhatsApp.");
         return;
       }
     } catch (e) {
-      if (e && e.name === "AbortError") return; // Usuario canceló el menú compartir
+      if (e && e.name === "AbortError") return;
     }
   }
 
-  // Respaldo universal (computador, HTTP local, WebView o navegadores sin Web Share de archivos)
+  // Flujo Android Chrome y Computador:
+  // 1) Descarga el Excel sin abrir pop-up automático (evita bloqueo de ventanas emergentes).
+  // 2) Muestra un enlace <a> real dentro del mismo modal para abrir la app de WhatsApp instalada directo.
   descargarArchivoExcelSeguro(libro, nombre);
-  abrirUrlWhatsApp(`https://wa.me/?text=${encodeURIComponent(texto)}`);
-  cerrarRevisarExcel();
-  mostrarToast("📥 Excel descargado y WhatsApp abierto. Elige el grupo y adjunta el archivo.");
+
+  const panelPost = document.getElementById("panelPostDescargaExcel");
+  const lblNombre = document.getElementById("lblNombreExcelDescargado");
+  const lblGuia = document.getElementById("lblGuiaAdjuntarExcel");
+  const linkWA = document.getElementById("linkAbrirWhatsAppExcel");
+  const btnEnviar = document.getElementById("btnEnviarExcelWA");
+  const lblAyuda = document.getElementById("lblAyudaEnviarExcel");
+  const btnTexto = document.getElementById("btnCompartirTextoExcel");
+
+  if (lblNombre) lblNombre.innerText = nombre;
+  if (lblGuia) {
+    lblGuia.innerText = esDispositivoMovil()
+      ? "Toca el botón verde para abrir WhatsApp, elige el grupo y adjunta el archivo con el clip (📎 → Documento → Descargas)."
+      : "Toca el botón verde para abrir WhatsApp, elige el grupo y adjunta el archivo desde Descargas.";
+  }
+  if (linkWA) {
+    linkWA.href = construirUrlWhatsAppDirecta("", texto);
+    if (esDispositivoMovil()) {
+      if (typeof linkWA.removeAttribute === "function") linkWA.removeAttribute("target");
+      if (typeof linkWA.removeAttribute === "function") linkWA.removeAttribute("rel");
+    } else {
+      linkWA.target = "_blank";
+      linkWA.rel = "noopener noreferrer";
+    }
+  }
+  if (btnTexto) {
+    btnTexto.classList.toggle("hidden", !(esDispositivoMovil() && typeof navigator !== "undefined" && typeof navigator.share === "function"));
+  }
+  if (panelPost) panelPost.classList.remove("hidden");
+  if (btnEnviar) btnEnviar.classList.add("hidden");
+  if (lblAyuda) lblAyuda.classList.add("hidden");
+
+  mostrarToast("✅ Excel descargado. Toca 'Abrir WhatsApp ahora' para elegir el grupo.");
 };
 function construirTextoWhatsApp() {
   const pedidosFecha = estado.pedidos.filter(p => p.fecha === estado.fecha);

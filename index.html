@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icono.svg">
   <title>Makand Pedidos - Abastecimiento y Despachos</title>
   <!-- Estilos Tailwind compilados y servidos desde la propia app (sin depender de un CDN externo) -->
-  <link rel="stylesheet" href="tailwind.css?v=8.2">
+  <link rel="stylesheet" href="tailwind.css?v=8.3">
   <style>
     /* 🛡️ CRITICAL CSS Y PROTECCIÓN CONTRA CAÍDAS DE CDN EN MÓVIL (iOS / Android) */
     /* Respaldo: tamaño del logo aunque los estilos tarden o fallen */
@@ -335,11 +335,20 @@
         <div id="tablaRevisarExcel"></div>
       </div>
       <div class="p-4 border-t border-slate-200 space-y-2">
-        <button type="button" onclick="enviarExcelPorWhatsApp()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 px-4 text-base font-bold flex items-center justify-center gap-2">
+        <button type="button" id="btnEnviarExcelWA" onclick="enviarExcelPorWhatsApp()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 px-4 text-base font-bold flex items-center justify-center gap-2">
           <span>📲</span> Enviar por WhatsApp
         </button>
-        <p class="sm:hidden text-xs text-slate-500 text-center">En celular adjunta el Excel para elegir el grupo en WhatsApp (si tu navegador no permite adjuntar directo, lo descarga y abre WhatsApp).</p>
-        <p class="hidden sm:block text-xs text-slate-500 text-center">En computador descarga el Excel automáticamente y abre WhatsApp para que elijas el grupo y lo adjuntes.</p>
+        <div id="panelPostDescargaExcel" class="hidden bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-3 space-y-2">
+          <p class="text-sm font-bold text-emerald-900">✅ Excel descargado: <span id="lblNombreExcelDescargado" class="font-normal"></span></p>
+          <p id="lblGuiaAdjuntarExcel" class="text-xs text-slate-700"></p>
+          <a id="linkAbrirWhatsAppExcel" href="#" onclick="cerrarRevisarExcel()" style="text-decoration:none" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 px-4 text-base font-bold flex items-center justify-center gap-2">
+            <span>📲</span> Abrir WhatsApp ahora
+          </a>
+          <button type="button" id="btnCompartirTextoExcel" onclick="compartirResumenTextoExcel()" class="hidden w-full bg-white hover:bg-slate-100 text-slate-900 border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-bold">
+            📤 O compartir solo el resumen en texto
+          </button>
+        </div>
+        <p id="lblAyudaEnviarExcel" class="text-xs text-slate-500 text-center">Descarga el Excel y abre WhatsApp directo en tu celular o computador.</p>
         <div class="flex gap-2">
           <button type="button" onclick="descargarExcelRevisado()" class="flex-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold">📥 Descargar el Excel</button>
           <button type="button" onclick="cerrarRevisarExcel()" class="flex-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold">Cerrar</button>
@@ -1738,11 +1747,11 @@
       document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
     }
   </script>
-  <script src="supabase.min.js?v=8.2"></script>
-  <script src="config-supabase.js?v=8.2"></script>
-  <script src="proveedores_datos.js?v=8.2"></script>
-  <script src="app.js?v=8.2"></script>
-  <script src="nube-supabase.js?v=8.2"></script>
+  <script src="supabase.min.js?v=8.3"></script>
+  <script src="config-supabase.js?v=8.3"></script>
+  <script src="proveedores_datos.js?v=8.3"></script>
+  <script src="app.js?v=8.3"></script>
+  <script src="nube-supabase.js?v=8.3"></script>
 
   <script>
     window.abrirModalCelular = function() { document.getElementById("modalCelular").classList.remove("hidden"); };
