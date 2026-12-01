@@ -12,13 +12,13 @@
   <link rel="apple-touch-icon" href="icono.svg">
   <title>Makand Pedidos - Abastecimiento y Despachos</title>
   <!-- Estilos Tailwind compilados y servidos desde la propia app (sin depender de un CDN externo) -->
-  <link rel="stylesheet" href="tailwind.css?v=6.3">
+  <link rel="stylesheet" href="tailwind.css?v=7.4">
   <style>
     /* 🛡️ CRITICAL CSS Y PROTECCIÓN CONTRA CAÍDAS DE CDN EN MÓVIL (iOS / Android) */
     /* Respaldo: tamaño del logo aunque los estilos tarden o fallen */
     header img[alt="Makand"] { height: 22px; width: auto; max-width: 45vw; }
     img { max-width: 100%; }
-    .hidden { display: none !important; }
+    /* La clase .hidden la define Tailwind (tailwind.css); no se repite aquí para no anular sm:inline, md:block, etc. */
     [hidden] { display: none !important; }
 
     /* Reseteo tipográfico y de elementos para que NUNCA aparezcan textos gigantes sin estilos */
@@ -159,6 +159,30 @@
       #gridTiempos:not(.mostrar-todo) > :first-child { grid-column: span 2; }
     }
 
+    /* ===== MODO SENCILLO (perfil de la Sra. María Claudia): letra grande, pocos botones y palabras claras ===== */
+    .solo-sencillo { display: none; }
+    body.modo-sencillo .solo-sencillo { display: inline; }
+    body.modo-sencillo .solo-normal { display: none; }
+    body:not(.modo-sencillo) #inicioSencillo { display: none; }
+    body.modo-sencillo [data-avanzado] { display: none !important; }
+    body.modo-sencillo.pedido-abierto #inicioSencillo,
+    body.modo-sencillo.pedido-abierto #cardBuscarProveedor { display: none; }
+    body.modo-sencillo { font-size: 18px; }
+    body.modo-sencillo .text-xs, body.modo-sencillo .text-\[9px\], body.modo-sencillo .text-\[10px\], body.modo-sencillo .text-\[11px\] { font-size: 16px !important; line-height: 1.4 !important; }
+    body.modo-sencillo .text-sm { font-size: 18px !important; }
+    body.modo-sencillo button, body.modo-sencillo select, body.modo-sencillo summary,
+    body.modo-sencillo input:not([type=checkbox]):not([type=file]):not([type=hidden]) { min-height: 56px !important; font-size: 18px !important; }
+    body.modo-sencillo #gridTiempos:not(.mostrar-todo) > .extra-tiempos { display: none; }
+    body.modo-sencillo #gridTiempos:not(.mostrar-todo) > :first-child { grid-column: span 2; }
+    body.modo-sencillo button[onclick*="gridTiempos"] { display: block !important; }
+    body.modo-sencillo #filaFecha { flex-wrap: wrap; }
+    body.modo-sencillo #lblPerfilActivoNombre { max-width: none; }
+    body.modo-sencillo #barraInferiorMobile > div:last-child { flex: 1; }
+    body.modo-sencillo #barraInferiorMobile > div:last-child button { width: 100%; justify-content: center; }
+
+    /* Corte propio independiente: no hay ficha de proveedor del catálogo que mostrar */
+    body.corte-independiente #fichaDetalleProv { display: none; }
+
     /* Estilos Oficiales para Impresión y PDF Corporativo */
     @media print {
       body {
@@ -202,7 +226,7 @@
         <div class="flex items-center gap-1 sm:gap-2 shrink-0">
           
           <!-- Botón Acceso Rápido a Gerencia -->
-          <button type="button" onclick="seleccionarPerfilUsuario('admin')" class="max-sm:hidden text-xs bg-white hover:bg-slate-100 text-slate-900 p-1.5 sm:px-3 sm:py-1.5 rounded-xl font-semibold transition flex items-center gap-1 sm:gap-1.5 border border-slate-300 active:scale-95" title="Panel de Gerencia / Administración">
+          <button type="button" onclick="seleccionarPerfilUsuario('admin')" class="max-sm:hidden text-xs bg-white hover:bg-slate-100 text-slate-900 p-1.5 sm:px-3 sm:py-1.5 rounded-xl font-semibold transition flex items-center gap-1 sm:gap-1.5 border border-slate-300 active:scale-95" title="Panel de Gerencia / Administración" data-avanzado>
             <span>👑</span> <span class="hidden sm:inline">Gerencia</span>
           </button>
 
@@ -222,7 +246,7 @@
           </button>
 
           <!-- Botón Estado de Sincronización en la Nube Multidispositivo -->
-          <button type="button" id="btnCloudSyncHeader" onclick="sincronizarNubeManual()" class="text-xs bg-emerald-50/90 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl font-black transition flex items-center gap-1 shadow-2xs active:scale-95" title="Sincronización automática entre celulares y computadores por perfil (Clic para sincronizar ahora)">
+          <button type="button" id="btnCloudSyncHeader" data-avanzado onclick="sincronizarNubeManual()" class="text-xs bg-emerald-50/90 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl font-black transition flex items-center gap-1 shadow-2xs active:scale-95" title="Sincronización automática entre celulares y computadores por perfil (Clic para sincronizar ahora)">
             <span id="iconoCloudSync">☁️</span> <span id="lblEstadoCloudSync" class="hidden md:inline">Sincronizado</span>
           </button>
 
@@ -232,12 +256,12 @@
           </button>
 
           <!-- Botón Histórico (Exclusivo Gerencia) -->
-          <button type="button" id="btnSqlHeader" onclick="abrirModalHistoricoSQL()" class="max-sm:hidden hidden sm:inline-flex text-xs bg-gradient-to-b from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl font-black transition items-center gap-1 shadow-xs active:scale-95" title="Histórico de pedidos (Gerencia)">
+          <button type="button" id="btnSqlHeader" onclick="abrirModalHistoricoSQL()" class="max-sm:hidden hidden inline-flex text-xs bg-gradient-to-b from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl font-black transition items-center gap-1 shadow-xs active:scale-95" title="Histórico de pedidos (Gerencia)">
             <span>🗂️</span> <span class="hidden sm:inline">Histórico</span>
           </button>
 
           <!-- Botón Buzón de Entregas (Exclusivo Gerencia) -->
-          <button type="button" id="btnBuzonHeader" onclick="abrirModalBuzon()" class="max-sm:hidden hidden sm:inline-flex text-xs bg-slate-900 hover:bg-slate-800 text-white px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl font-bold transition items-center gap-1 shadow-xs active:scale-95" title="Buzón central de entregas (Gerencia)">
+          <button type="button" id="btnBuzonHeader" onclick="abrirModalBuzon()" class="max-sm:hidden hidden inline-flex text-xs bg-slate-900 hover:bg-slate-800 text-white px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-xl font-bold transition items-center gap-1 shadow-xs active:scale-95" title="Buzón central de entregas (Gerencia)">
             <span>📦</span> <span class="hidden sm:inline">Buzón</span>
           </button>
 
@@ -245,7 +269,7 @@
           <button type="button" onclick="abrirMenuMovil()" class="sm:hidden text-base bg-white hover:bg-slate-100 text-slate-900 rounded-xl font-bold border border-slate-300 active:scale-95 flex items-center justify-center" aria-label="Más opciones" title="Más opciones">⋯</button>
 
           <!-- Botón Celular -->
-          <button type="button" onclick="abrirModalCelular()" class="max-sm:hidden inline-flex text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl font-bold transition items-center gap-1 shadow-xs active:scale-95" title="Enlace para Celular">
+          <button type="button" onclick="abrirModalCelular()" class="max-sm:hidden inline-flex text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded-xl font-bold transition items-center gap-1 shadow-xs active:scale-95" title="Enlace para Celular" data-avanzado>
             <span>📱</span>
           </button>
 
@@ -253,7 +277,7 @@
       </div>
 
       <!-- Fila 2: Selector de Fecha Ergonómico con Flechas Rápidas -->
-      <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60">
+      <div id="filaFecha" class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60">
         
         <div class="flex items-center bg-slate-100/90 rounded-xl p-0.5 border border-slate-200/80 shadow-inner">
           <!-- Día anterior -->
@@ -288,12 +312,38 @@
     </div>
   </header>
 
+  <!-- MODAL: REVISAR EL EXCEL ANTES DE ENVIARLO POR WHATSAPP -->
+  <div id="modalRevisarExcel" class="fixed inset-0 bg-slate-950/70 z-50 flex hidden items-end sm:items-center justify-center p-0 sm:p-4 no-print" role="dialog" aria-label="Revisar el Excel">
+    <div class="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl">
+      <div class="p-4 border-b border-slate-200 flex items-start justify-between gap-3">
+        <div>
+          <h3 id="tituloRevisarExcel" class="text-lg font-bold text-slate-900">Revisa el Excel</h3>
+          <p id="subtituloRevisarExcel" class="text-sm text-slate-600 mt-0.5"></p>
+        </div>
+        <button type="button" onclick="cerrarRevisarExcel()" class="text-slate-500 hover:text-slate-900 text-xl font-bold px-2" aria-label="Cerrar">✕</button>
+      </div>
+      <div class="overflow-auto flex-1 p-3">
+        <div id="tablaRevisarExcel"></div>
+      </div>
+      <div class="p-4 border-t border-slate-200 space-y-2">
+        <button type="button" onclick="enviarExcelPorWhatsApp()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 px-4 text-base font-bold flex items-center justify-center gap-2">
+          <span>📲</span> Enviar por WhatsApp
+        </button>
+        <p class="text-xs text-slate-500 text-center">Se abre WhatsApp con el archivo adjunto y tú eliges el grupo.</p>
+        <div class="flex gap-2">
+          <button type="button" onclick="descargarExcelRevisado()" class="flex-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold">📥 Descargar el Excel</button>
+          <button type="button" onclick="cerrarRevisarExcel()" class="flex-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold">Cerrar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MENÚ MÓVIL (hoja inferior) -->
   <div id="menuMovil" class="fixed inset-0 z-50 hidden no-print" role="dialog" aria-label="Menú">
     <div class="absolute inset-0 bg-slate-950/60" onclick="cerrarMenuMovil()"></div>
     <div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl p-4 pb-8 space-y-1 shadow-2xl">
       <div class="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-2"></div>
-      <button type="button" onclick="menuMovilIr(function(){ seleccionarPerfilUsuario('admin'); })" class="w-full flex items-center gap-3 text-left px-3 py-3 rounded-xl hover:bg-slate-100 text-sm font-semibold text-slate-900"><span class="w-6 text-center">👑</span> Gerencia</button>
+      <button type="button" data-avanzado onclick="menuMovilIr(function(){ seleccionarPerfilUsuario('admin'); })" class="w-full flex items-center gap-3 text-left px-3 py-3 rounded-xl hover:bg-slate-100 text-sm font-semibold text-slate-900"><span class="w-6 text-center">👑</span> Gerencia</button>
       <button type="button" id="menuItemPrecios" onclick="menuMovilIr(function(){ abrirModalAlertaQuincenalMC(true); })" class="w-full flex items-center gap-3 text-left px-3 py-3 rounded-xl hover:bg-slate-100 text-sm font-semibold text-slate-900 hidden"><span class="w-6 text-center">📥</span> Actualizar precios (Excel)</button>
       <button type="button" id="menuItemHistorico" onclick="menuMovilIr(function(){ abrirModalHistoricoSQL(); })" class="w-full flex items-center gap-3 text-left px-3 py-3 rounded-xl hover:bg-slate-100 text-sm font-semibold text-slate-900 hidden"><span class="w-6 text-center">🗂️</span> Histórico de pedidos</button>
       <button type="button" id="menuItemBuzon" onclick="menuMovilIr(function(){ abrirModalBuzon(); })" class="w-full flex items-center gap-3 text-left px-3 py-3 rounded-xl hover:bg-slate-100 text-sm font-semibold text-slate-900 hidden"><span class="w-6 text-center">📦</span> Buzón de entregas</button>
@@ -354,7 +404,7 @@
     </section>
 
     <!-- SEMÁFORO DE COBERTURA DIARIA DE PRODUCTOS (ACORDEÓN ERGONÓMICO) -->
-    <div class="surface-card rounded-3xl p-3.5 sm:p-4 space-y-3">
+    <div class="surface-card rounded-3xl p-3.5 sm:p-4 space-y-3" data-avanzado>
       
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2.5 cursor-pointer" onclick="toggleSemaforoMobile()">
@@ -421,14 +471,28 @@
       <!-- ========================================== -->
       <section id="seccionCaptura" class="w-full lg:col-span-6 space-y-4">
 
+        <!-- INICIO SENCILLO (solo perfil de la Sra. María Claudia): lista grande de proveedores del día -->
+        <section id="inicioSencillo" class="space-y-4" aria-label="Elegir a quién pedir">
+          <div>
+            <h2 id="saludoSencillo" class="text-2xl font-bold text-slate-900">Hola</h2>
+            <p id="fechaSencilla" class="text-lg text-slate-600"></p>
+          </div>
+          <div id="listaProveedoresSencilla" class="space-y-3"></div>
+          <div class="bg-white border-2 border-slate-300 rounded-2xl p-4 space-y-3">
+            <h3 class="text-xl font-bold text-slate-900">Enviar los pedidos de hoy</h3>
+            <p class="text-base text-slate-600">Primero los revisas y luego eliges el grupo de WhatsApp.</p>
+            <button type="button" onclick="revisarYEnviarExcel('planta')" class="w-full bg-emerald-600 text-white rounded-xl py-3 px-4 text-lg font-bold text-left">📲 Excel para Planta</button>
+            <button type="button" onclick="revisarYEnviarExcel('admin')" class="w-full bg-emerald-600 text-white rounded-xl py-3 px-4 text-lg font-bold text-left">📲 Excel para Administración</button>
+          </div>
+        </section>
+
         <!-- BUSCADOR MANUAL DE PROVEEDORES + PEDIDO A PROVEEDOR NO AGREGADO -->
-        <div class="surface-card rounded-3xl p-4 space-y-3">
+        <div id="cardBuscarProveedor" class="surface-card rounded-3xl p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <span class="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center text-xs font-black">🔍</span>
               <label for="inputBuscarProveedor" class="block text-xs sm:text-sm font-extrabold text-slate-900">
-                Seleccionar Aliado o Razón Social
-              </label>
+                <span class="solo-normal">Seleccionar Aliado o Razón Social</span><span class="solo-sencillo">¿No lo ves en la lista? Búscalo aquí</span>$1</label>
             </div>
             <button 
               type="button" 
@@ -437,6 +501,15 @@
               title="Hacer pedido a un proveedor nuevo o no registrado en el catálogo"
             >
               <span>➕</span> Proveedor No Agregado
+            </button>
+            <button 
+              type="button" 
+              data-avanzado
+              onclick="nuevoCortePropio()" 
+              class="text-xs bg-amber-400 hover:bg-amber-500 text-slate-950 font-black px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 active:scale-95"
+              title="Pedido de brócoli por corte propio (sin proveedor del catálogo)"
+            >
+              <span>🔪</span> Brócoli corte propio
             </button>
           </div>
           <div class="relative">
@@ -463,18 +536,18 @@
               <div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-4 ring-emerald-500/20"></span>
                 <span class="text-sm sm:text-base font-black text-slate-900 tracking-tight" id="lblProvNombre">Nombre Aliado</span>
-                <span class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">Ficha Activa</span>
+                <span data-avanzado class="text-[10px] bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold">Ficha Activa</span>
               </div>
               <button type="button" onclick="cancelarCapturaProveedor()" class="text-slate-500 hover:text-rose-600 bg-white border border-slate-200/90 hover:border-rose-300 px-3 py-1 rounded-xl text-xs font-bold transition active:scale-95 shadow-2xs" title="Cerrar y limpiar formulario">
-                ✕ Cerrar Ficha
+                ✕ <span class="solo-normal">Cerrar Ficha</span><span class="solo-sencillo">Volver</span>
               </button>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-slate-600">
+            <div id="fichaDetalleProv" class="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-slate-600">
               <p class="truncate">🏢 Factura a: <strong class="text-slate-900 font-extrabold" id="lblProvFactura">Razón Social</strong></p>
-              <p id="lblProvUbicacion" class="truncate">📍 Finca</p>
+              <p id="lblProvUbicacion" class="truncate" data-avanzado>📍 Finca</p>
               <p id="lblProvContacto" class="font-medium">📞 Contacto</p>
-              <p class="text-emerald-800 font-bold" id="lblProvEncargado">👤 Negociador Asignado</p>
+              <p class="text-emerald-800 font-bold" id="lblProvEncargado" data-avanzado>👤 Negociador Asignado</p>
             </div>
           </div>
 
@@ -485,7 +558,7 @@
                 <span class="text-base">⏰</span>
                 <h4 class="text-xs font-black text-blue-950 uppercase tracking-wider">Tiempos de Llegada y Ruta</h4>
               </div>
-              <span class="text-[10px] font-extrabold text-blue-900 bg-white/90 px-2.5 py-0.5 rounded-full border border-blue-200 shadow-2xs">
+              <span data-avanzado class="text-[10px] font-extrabold text-blue-900 bg-white/90 px-2.5 py-0.5 rounded-full border border-blue-200 shadow-2xs">
                 Programación Planta
               </span>
             </div>
@@ -569,7 +642,7 @@
         <!-- BOTÓN GRANDE: FINALIZAR Y ENVIAR MI ENTREGA (OPCIÓN A) -->
         <div class="pt-1">
           <button type="button" onclick="finalizarYEnviarEntrega()" class="w-full bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-950 hover:from-emerald-700 hover:via-emerald-800 hover:to-teal-900 active:scale-98 text-white font-black py-4 px-5 rounded-2xl text-xs sm:text-sm uppercase tracking-wider transition shadow-lg shadow-slate-900/15 flex items-center justify-center gap-2.5 border border-slate-700/80 min-h-[52px]">
-            <span class="text-base">🚀</span> Finalizar y Radicar Mi Entrega de Hoy
+            <span class="text-base">🚀</span> <span class="solo-normal">Finalizar y Radicar Mi Entrega de Hoy</span><span class="solo-sencillo">Enviar mi entrega de hoy</span>
           </button>
           <p class="text-[10px] text-slate-500 text-center mt-1.5 font-medium">
             Archiva tu lote de compras bajo tu nombre en el Buzón Central y sincroniza con Gerencia.
@@ -598,7 +671,7 @@
               </div>
             </div>
 
-            <div class="flex items-center gap-1.5 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap" data-avanzado>
               
               <!-- BOTÓN LIMPIAR TODO -->
               <button 
@@ -632,7 +705,7 @@
           </div>
 
           <!-- LAS DOS PLANTILLAS DE EXCEL -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" data-avanzado>
             
             <!-- Plantilla 1: Planta (Sin Precios) -->
             <button type="button" id="btnExportarExcelPlanta" class="bg-gradient-to-br from-blue-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white font-bold p-3 rounded-2xl text-xs transition shadow-sm shadow-blue-600/15 flex flex-col items-center justify-center text-center active:scale-95 min-h-[54px] border border-blue-500/30">
@@ -647,9 +720,18 @@
             </button>
 
           </div>
+          <!-- ENVIAR LOS EXCEL POR WHATSAPP (con revisión previa) -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5" data-avanzado>
+            <button type="button" onclick="revisarYEnviarExcel('planta')" class="bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 font-bold p-3 rounded-2xl text-xs transition flex items-center justify-center gap-2 active:scale-95 min-h-[44px]">
+              <span>📲</span> Revisar y enviar Planta por WhatsApp
+            </button>
+            <button type="button" onclick="revisarYEnviarExcel('admin')" class="bg-white hover:bg-slate-50 text-slate-900 border border-slate-300 font-bold p-3 rounded-2xl text-xs transition flex items-center justify-center gap-2 active:scale-95 min-h-[44px]">
+              <span>📲</span> Revisar y enviar Administración por WhatsApp
+            </button>
+          </div>
 
           <!-- MÉTRICAS CLAVE CON PUNTOS DE MIL Y DISTRIBUCIÓN POR DESTINO -->
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100 text-center tabular-nums">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100 text-center tabular-nums" data-avanzado>
             <div class="bg-slate-50/90 rounded-2xl p-2.5 border border-slate-200/80 shadow-2xs">
               <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Aliados</p>
               <p id="statTotalProveedores" class="text-base sm:text-lg font-black text-slate-900 mt-0.5">0</p>
@@ -669,7 +751,7 @@
           </div>
 
           <!-- PÍLDORAS DE REPARTO POR CLIENTE DESTINO (PLANTA VS ALKOSTO VS OTROS) -->
-          <div id="contenedorResumenClientesDestino" class="flex flex-wrap items-center gap-1.5 pt-1 hidden">
+          <div id="contenedorResumenClientesDestino" data-avanzado class="flex flex-wrap items-center gap-1.5 pt-1 hidden">
             <!-- Se llena dinámicamente con el desglose por cliente -->
           </div>
 
@@ -691,20 +773,20 @@
   <!-- ========================================== -->
   <nav id="barraInferiorMobile" class="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 sm:px-3 py-2 lg:hidden flex items-center justify-between gap-1 sm:gap-2 shadow-2xl no-print max-w-full overflow-hidden">
     <div class="flex items-center shrink-0">
-      <button type="button" onclick="abrirModalConfirmarLimpiar()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-2 sm:px-3 py-2 rounded-xl flex items-center gap-1 shadow-2xs min-h-[38px] active:scale-95" title="Limpiar pedidos">
+      <button type="button" data-avanzado onclick="abrirModalConfirmarLimpiar()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold px-2 sm:px-3 py-2 rounded-xl flex items-center gap-1 shadow-2xs min-h-[38px] active:scale-95" title="Limpiar pedidos">
         <span>🗑️</span> <span class="hidden sm:inline">Limpiar</span>
       </button>
     </div>
     
     <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-      <button type="button" onclick="abrirModalConfirmarATodosWhatsApp()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black px-2 sm:px-3 py-2 rounded-xl flex items-center gap-1 shadow-xs min-h-[38px]">
+      <button type="button" data-avanzado onclick="abrirModalConfirmarATodosWhatsApp()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black px-2 sm:px-3 py-2 rounded-xl flex items-center gap-1 shadow-xs min-h-[38px]">
         <span>📲</span> <span class="hidden sm:inline">A Todos</span>
       </button>
-      <button type="button" onclick="copiarMensajeWhatsApp()" class="bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold px-2 sm:px-3 py-2 rounded-xl flex items-center gap-1 shadow-xs min-h-[38px]">
+      <button type="button" data-avanzado onclick="copiarMensajeWhatsApp()" class="bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold px-2 sm:px-3 py-2 rounded-xl flex items-center gap-1 shadow-xs min-h-[38px]">
         <span>📋</span> <span class="hidden sm:inline">WhatsApp</span>
       </button>
       <button type="button" onclick="finalizarYEnviarEntrega()" class="bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white text-xs font-black px-2.5 sm:px-3.5 py-2 rounded-xl flex items-center gap-1 shadow-xs min-h-[38px]">
-        <span>🚀</span> <span>Radicar</span>
+        <span>🚀</span> <span class="solo-normal">Radicar</span><span class="solo-sencillo">Enviar mi entrega</span>
       </button>
     </div>
   </nav>
@@ -1198,6 +1280,7 @@
             <label class="block font-bold text-slate-700 mb-1">📦 Unidad:</label>
             <select id="selectNuevoProvUnidad" class="w-full h-11 px-2 rounded-xl border border-slate-300 font-bold text-slate-800 bg-white">
               <option value="CANASTILLA">CANASTILLA</option>
+              <option value="Caja x 6">Caja x 6</option>
               <option value="UNIDADES">UNIDADES</option>
               <option value="DOCENAS">DOCENAS</option>
               <option value="KILOS">KILOS</option>
@@ -1220,26 +1303,30 @@
           </div>
         </div>
 
-        <!-- Opciones Especiales de Brócoli si escribe Brócoli -->
+        <!-- Brócoli: origen de la compra (proveedor por cajas o corte propio) -->
         <div id="bloqueBrocoliNuevoProv" class="bg-emerald-50 border border-emerald-300 rounded-2xl p-3 space-y-2 hidden">
-          <p class="font-black text-emerald-950 text-[11px] uppercase">🥦 Opciones Especiales para Brócoli:</p>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <p class="font-black text-emerald-950 text-[11px] uppercase">🥦 Brócoli: origen de la compra</p>
+          <div>
+            <label class="block text-[10px] font-bold text-emerald-900 mb-0.5" for="selectNuevoProvBrocoliModalidad">Origen:</label>
+            <select id="selectNuevoProvBrocoliModalidad" onchange="cambiarModalidadBrocoliNuevoProv(this.value)" class="w-full h-9 px-2 rounded-lg border border-emerald-300 bg-white font-bold text-xs">
+              <option value="por cajas" selected>📦 Proveedor (compra por cajas)</option>
+              <option value="por corte">🔪 Corte propio</option>
+            </select>
+          </div>
+          <div id="contenedorCorteNuevoProv" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
-              <label class="block text-[10px] font-bold text-emerald-900 mb-0.5">Modalidad de Compra:</label>
-              <select id="selectNuevoProvBrocoliModalidad" onchange="cambiarModalidadBrocoliNuevoProv(this.value)" class="w-full h-9 px-2 rounded-lg border border-emerald-300 bg-white font-bold text-xs">
-                <option value="por cajas" selected>📦 Por cajas (No requiere pago posterior)</option>
-                <option value="por corte">🔪 Por corte</option>
-              </select>
+              <label class="block text-[10px] font-bold text-emerald-900 mb-0.5" for="inputNuevoProvCorteProveedor">Nombre del proveedor *</label>
+              <input type="text" id="inputNuevoProvCorteProveedor" placeholder="Dueño del cultivo" class="w-full h-9 px-2 rounded-lg border border-emerald-300 bg-white font-bold text-xs">
             </div>
-            <div id="contenedorPagoBrocoliNuevoProv" class="hidden">
-              <label class="block text-[10px] font-bold text-emerald-900 mb-0.5">Condición de Pago (Por corte):</label>
-              <select id="selectNuevoProvBrocoliPago" class="w-full h-9 px-2 rounded-lg border border-emerald-300 bg-white font-bold text-xs">
-                <option value="aviso previo para gestión del pago posterior">🕒 Aviso de pago posterior</option>
-                <option value="pago inmediato">💵 Pago inmediato</option>
-              </select>
+            <div>
+              <label class="block text-[10px] font-bold text-emerald-900 mb-0.5" for="inputNuevoProvCorteNumero">N° de corte *</label>
+              <input type="text" id="inputNuevoProvCorteNumero" placeholder="Ej. 12" class="w-full h-9 px-2 rounded-lg border border-emerald-300 bg-white font-bold text-xs">
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold text-emerald-900 mb-0.5" for="inputNuevoProvCorteLugar">Lugar del corte *</label>
+              <input type="text" id="inputNuevoProvCorteLugar" placeholder="Finca, vereda o ruta" class="w-full h-9 px-2 rounded-lg border border-emerald-300 bg-white font-bold text-xs">
             </div>
           </div>
-        </div>
 
         <label class="flex items-center gap-2 text-xs text-slate-700 font-semibold cursor-pointer pt-1">
           <input type="checkbox" id="chkGuardarNuevoProvEnCatalogo" checked class="w-4 h-4 rounded text-indigo-600">
@@ -1630,15 +1717,24 @@
       document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
     }
   </script>
-  <script src="supabase.min.js?v=6.3"></script>
-  <script src="config-supabase.js?v=6.3"></script>
-  <script src="proveedores_datos.js?v=6.3"></script>
-  <script src="app.js?v=6.3"></script>
-  <script src="nube-supabase.js?v=6.3"></script>
+  <script src="supabase.min.js?v=7.4"></script>
+  <script src="config-supabase.js?v=7.4"></script>
+  <script src="proveedores_datos.js?v=7.4"></script>
+  <script src="app.js?v=7.4"></script>
+  <script src="nube-supabase.js?v=7.4"></script>
 
   <script>
     window.abrirModalCelular = function() { document.getElementById("modalCelular").classList.remove("hidden"); };
     window.cerrarModalCelular = function() { document.getElementById("modalCelular").classList.add("hidden"); };
+
+    // Modo sencillo: al abrir el formulario de un proveedor se oculta la lista para no distraer
+    (function() {
+      var panel = document.getElementById("panelPedidoProveedor");
+      if (!panel) return;
+      var sincronizar = function() { document.body.classList.toggle("pedido-abierto", !panel.classList.contains("hidden")); };
+      new MutationObserver(sincronizar).observe(panel, { attributes: true, attributeFilter: ["class"] });
+      sincronizar();
+    })();
 
     // Menú móvil
     window.abrirMenuMovil = function() {

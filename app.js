@@ -10,6 +10,115 @@ function jsArg(v) {
   return esc(JSON.stringify(String(v ?? "")));
 }
 
+// ---- Brócoli: origen Proveedor (cajas) o Corte propio ----
+const UNIDAD_CAJA_BROCOLI = "Caja x 6";
+function esProductoBrocoli(nombre) {
+  const l = String(nombre || "").toLowerCase();
+  return l.includes("brócoli") || l.includes("brocoli");
+}
+function esCortePropio(it) {
+  return Boolean(it) && esProductoBrocoli(it.producto) && it.modalidadBrocoli === "por corte";
+}
+// Un corte propio puede tener varias PARADAS (ruta): cada una con proveedor, teléfono, N° de corte, lugar y cajas.
+// El corte propio NO depende de un proveedor del catálogo: el proveedor se escribe en cada parada.
+function paradasDe(it) {
+  if (!it) return [];
+  if (Array.isArray(it.paradas) && it.paradas.length) return it.paradas;
+  if (it.corteProveedor || it.corteNumero || it.corteLugar || it.corteTelefono) {
+    return [{ proveedor: it.corteProveedor || "", telefono: it.corteTelefono || "", numero: it.corteNumero || "", lugar: it.corteLugar || "", cajas: "" }];
+  }
+  return [];
+}
+function paradaVacia(proveedor) {
+  return { proveedor: proveedor || "", telefono: "", numero: "", lugar: "", cajas: "" };
+}
+function copiarParadas(lista) {
+  return (lista || []).map(p => ({ proveedor: p.proveedor || "", telefono: p.telefono || "", numero: p.numero || "", lugar: p.lugar || "", cajas: p.cajas || "" }));
+}
+// Datos del corte que viajan con cada línea del pedido (la 1.ª parada también va en los campos sueltos, por compatibilidad)
+function datosCorte(src) {
+  const paradas = copiarParadas(paradasDe(src));
+  const p0 = paradas[0] || {};
+  return { corteProveedor: p0.proveedor || "", corteTelefono: p0.telefono || "", corteNumero: p0.numero || "", corteLugar: p0.lugar || "", paradas };
+}
+function etiquetaOrigenBrocoli(it) {
+  if (!it || !esProductoBrocoli(it.producto)) return "";
+  return it.modalidadBrocoli === "por corte" ? "Corte propio" : "Proveedor";
+}
+function textoParada(p) {
+  const partes = [];
+  if (p.lugar) partes.push(p.lugar);
+  if (p.proveedor) partes.push(`Proveedor: ${p.proveedor}`);
+  if (p.telefono) partes.push(`Tel: ${p.telefono}`);
+  if (p.numero) partes.push(`Corte N° ${p.numero}`);
+  if (p.cajas) partes.push(`${p.cajas} cajas`);
+  return partes.join(" · ");
+}
+// Una sola parada: "CORTE PROPIO · Proveedor: X · Tel: 3001234567 · Corte N° 12 · Lugar: Y".
+// Varias: "CORTE PROPIO · 3 paradas: 1) … | 2) … | 3) …". Vacío si no es corte propio.
+function textoCortePropio(it) {
+  if (!esCortePropio(it)) return "";
+  const paradas = paradasDe(it);
+  if (paradas.length > 1) {
+    return `CORTE PROPIO · ${paradas.length} paradas: ` + paradas.map((p, i) => `${i + 1}) ${textoParada(p)}`).join(" | ");
+  }
+  const p = paradas[0] || {};
+  const partes = ["CORTE PROPIO"];
+  if (p.proveedor) partes.push(`Proveedor: ${p.proveedor}`);
+  if (p.telefono) partes.push(`Tel: ${p.telefono}`);
+  if (p.numero) partes.push(`Corte N° ${p.numero}`);
+  if (p.lugar) partes.push(`Lugar: ${p.lugar}`);
+  return partes.join(" · ");
+}
+// Para mensajes: una línea por parada cuando hay varias
+function lineasCortePropio(it) {
+  if (!esCortePropio(it)) return [];
+  const paradas = paradasDe(it);
+  if (paradas.length > 1) {
+    return [`CORTE PROPIO · ${paradas.length} paradas:`].concat(paradas.map((p, i) => `  ${i + 1}) ${textoParada(p)}`));
+  }
+  return [textoCortePropio(it)];
+}
+// Columnas extra para los Excel
+function columnasCorteExcel(it) {
+  const paradas = esCortePropio(it) ? paradasDe(it) : [];
+  const unicos = lista => Array.from(new Set(lista.filter(Boolean))).join(", ");
+  return {
+    "Origen": etiquetaOrigenBrocoli(it),
+    "Proveedor del corte": unicos(paradas.map(p => p.proveedor)),
+    "Teléfono del proveedor": unicos(paradas.map(p => p.telefono)),
+    "N° de corte": unicos(paradas.map(p => p.numero)),
+    "Lugar del corte": paradas.map(p => p.lugar).filter(Boolean).join(" → "),
+    "Paradas del corte": paradas.length > 1 ? paradas.map((p, i) => `${i + 1}) ${textoParada(p)}`).join(" | ") : ""
+  };
+}
+
+// Proveedor "virtual" del corte propio: no es del catálogo; sus datos salen de las paradas que se escriben
+function crearProveedorCortePropio() {
+  const quien = estado.perfilActivo && PERFILES[estado.perfilActivo] ? PERFILES[estado.perfilActivo].nombre : "Compras";
+  return {
+    id: "corte-propio-" + Date.now(),
+    corteIndependiente: true,
+    nombreComun: "Corte propio",
+    razonSocialFactura: "CORTE PROPIO",
+    contacto: "",
+    ubicacion: "",
+    diasEntrega: ["Lunes", "Martes", "Miercoles", "Jueves", "Viernes", "Sabado", "Domingo"],
+    horaPlanta: "11:00",
+    horaCampo: "Directo",
+    tiempoFinca: "30 min",
+    responsableTransporte: "PROPIO",
+    encargadoLogistica: quien,
+    productos: [{ producto: "Brócoli", precio: 0, unidadMedida: UNIDAD_CAJA_BROCOLI, negociador: quien, vigente: true, condicion: "", notas: "" }]
+  };
+}
+// Nombre, teléfono y lugar del pedido de corte propio, tomados de sus paradas
+function datosProveedorCortePropio(p, paradas) {
+  const lista = copiarParadas(paradas);
+  const primera = lista[0] || {};
+  const nombre = lista.length > 1 ? `Corte propio · ${lista.length} paradas` : `Corte propio${primera.proveedor ? " · " + primera.proveedor : ""}`;
+  return Object.assign({}, p, { nombreComun: nombre, contacto: primera.telefono || "", ubicacion: primera.lugar || "" });
+}
 const PERFILES = {
   "camilo": {
     id: "camilo",
@@ -43,7 +152,7 @@ let estado = {
   perfilActivo: null,
   proveedorSeleccionado: null,
   filasProductos: [],
-  filtroVistaGerencia: "todos",
+  paradasCorte: [],  filtroVistaGerencia: "todos",
   proveedorIdParaEdicionPrecios: null
 };
 
@@ -147,7 +256,99 @@ window.seleccionarPerfilUsuario = function(idPerfil, omitirAuth = false) {
   mostrarToast(`👋 Bienvenido(a), ${PERFILES[idPerfil].nombre}`);
 };
 
+// ==========================================
+// MODO SENCILLO (perfil de la Sra. María Claudia)
+// Letra grande, pocos botones y una lista clara de a quién pedir hoy.
+// ==========================================
+// Brócoli por corte propio: pedido independiente, sin proveedor del catálogo
+window.nuevoCortePropio = function() {
+  seleccionarProveedor(crearProveedorCortePropio(), "Brócoli");
+  const idx = estado.filasProductos.findIndex(f => esProductoBrocoli(f.producto));
+  if (idx >= 0) actualizarValorFila(idx, "modalidadBrocoli", "por corte");
+};
+
+function aplicarModoSencillo() {
+  const activo = estado.perfilActivo === "claudia";
+  document.body.classList.toggle("modo-sencillo", activo);
+  if (activo) renderizarInicioSencillo();
+}
+
+function renderizarInicioSencillo() {
+  const cont = document.getElementById("listaProveedoresSencilla");
+  if (!cont) return;
+  if (estado.perfilActivo !== "claudia") { cont.innerHTML = ""; return; }
+
+  const saludo = document.getElementById("saludoSencillo");
+  const fechaTxt = document.getElementById("fechaSencilla");
+  const dia = obtenerNombreDiaSemana(estado.fecha);
+  if (saludo) saludo.innerText = "Hola, María Claudia";
+  if (fechaTxt) fechaTxt.innerText = `Hoy es ${dia.toLowerCase()}, ${formatearFechaLargaEspanol(estado.fecha)}`;
+
+  // ¿Qué ya se pidió hoy? (proveedor + producto)
+  const hechos = new Set();
+  estado.pedidos.forEach(ped => {
+    if (ped.fecha !== estado.fecha || ped.usuarioId !== "claudia" || !ped.proveedor) return;
+    (ped.items || []).forEach(it => {
+      const base = `${ped.proveedor.id}|${normalizarTextoBasico(it.producto)}`;
+      hechos.add(base);
+      if (esProductoBrocoli(it.producto)) hechos.add(base + (it.modalidadBrocoli === "por corte" ? "|corte" : "|cajas"));
+    });
+  });
+
+  const lista = (estado.catalogo || [])
+    .map(p => ({ p, prods: (p.productos || []).filter(pr => pr.vigente !== false && productoPerteneceAPerfil(pr, p, "claudia")) }))
+    .filter(x => x.prods.length > 0);
+  const hoy = lista.filter(x => (x.p.diasEntrega || []).includes(dia));
+  const otros = lista.filter(x => !(x.p.diasEntrega || []).includes(dia));
+
+  const tarjeta = (x) => {
+    const boton = (accion, texto, hecho, textoHecho, esCorte) => `<button type="button" onclick="${accion}"
+        class="w-full ${hecho ? 'bg-white text-slate-900 border-2 border-slate-900' : (esCorte ? 'bg-amber-400 text-slate-950' : 'bg-emerald-600 text-white')} rounded-xl py-3 px-4 text-lg font-bold text-left">
+        ${hecho ? '✓ ' + textoHecho : texto}
+      </button>`;
+    const botones = x.prods.map(pr => {
+      const base = `${x.p.id}|${normalizarTextoBasico(pr.producto)}`;
+      const nombre = esc(pr.producto);
+      const abrir = `seleccionarProveedor(${jsArg(x.p.id)}, ${jsArg(pr.producto)})`;
+      const esBroc = esProductoBrocoli(pr.producto);
+      return boton(abrir, esBroc ? `Pedir ${nombre} (cajas del proveedor)` : `Pedir ${nombre}`, esBroc ? hechos.has(base + "|cajas") : hechos.has(base), `${nombre}${esBroc ? " (cajas del proveedor)" : ""} — ya pedido (tocar para cambiar)`, false);
+    }).join("");
+    return `<div class="bg-white border-2 border-slate-300 rounded-2xl p-4 space-y-3">
+      <div>
+        <p class="text-xl font-bold text-slate-900">${esc(x.p.nombreComun)}</p>
+        <p class="text-base text-slate-600">Llega a las ${esc(formatearHoraAmPmEspanol(x.p.horaPlanta || "11:00"))}</p>
+      </div>
+      <div class="space-y-2">${botones}</div>
+    </div>`;
+  };
+
+  const bloqueHoy = hoy.length > 0
+    ? `<h3 class="text-xl font-bold text-slate-900">Entregan hoy</h3>${hoy.map(tarjeta).join("")}`
+    : `<div class="bg-white border-2 border-slate-300 rounded-2xl p-4 text-lg text-slate-700">Hoy no hay entregas programadas. Si necesitas pedir, mira "Otros proveedores".</div>`;
+  const bloqueOtros = otros.length > 0
+    ? `<details class="bg-white border-2 border-slate-300 rounded-2xl p-4">
+         <summary class="text-xl font-bold text-slate-900 cursor-pointer">Otros proveedores (${otros.length})</summary>
+         <div class="space-y-3 pt-3">${otros.map(tarjeta).join("")}</div>
+       </details>`
+    : "";
+  // Brócoli por corte propio: va solo, sin proveedor del catálogo
+  const cortesHoy = estado.pedidos.filter(p => p.fecha === estado.fecha && p.usuarioId === "claudia" && p.proveedor && p.proveedor.corteIndependiente);
+  const botonesCortes = cortesHoy.map(p => {
+    const cajas = (p.items || []).reduce((a, it) => a + (Number(it.cantidad) || 0), 0);
+    return `<button type="button" onclick="editarRegistroPedido(${jsArg(p.id)})" class="w-full bg-white text-slate-900 border-2 border-slate-900 rounded-xl py-3 px-4 text-lg font-bold text-left">✓ ${esc(p.proveedor.nombreComun)} — ${fmtMiles(cajas)} cajas (tocar para cambiar)</button>`;
+  }).join("");
+  const bloqueCorte = `<div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 space-y-3">
+      <div>
+        <p class="text-xl font-bold text-slate-900">Brócoli — corte propio</p>
+        <p class="text-base text-slate-700">Para cuando cortamos nosotros. Escribes el proveedor, su teléfono, el N° de corte y el lugar.</p>
+      </div>
+      <button type="button" onclick="nuevoCortePropio()" class="w-full bg-amber-400 text-slate-950 rounded-xl py-3 px-4 text-lg font-bold text-left">＋ Pedir Brócoli — corte propio</button>
+      ${botonesCortes}
+    </div>`;
+  cont.innerHTML = bloqueCorte + bloqueHoy + bloqueOtros;
+}
 function actualizarHeaderPerfil() {
+  aplicarModoSencillo();
   const lblNombre = document.getElementById("lblPerfilActivoNombre");
   const badgeRol = document.getElementById("lblPerfilActivoRol");
   const btnBuzon = document.getElementById("btnBuzonHeader");
@@ -861,6 +1062,7 @@ function renderizarSemaforoCobertura() {
 // LISTA RÁPIDA ADAPTADA AL PERFIL ACTIVO (CAMILO / CLAUDIA / ADMIN)
 // ==========================================
 function renderizarListaProveedoresSugeridos() {
+  renderizarInicioSencillo();
   const diaActual = obtenerNombreDiaSemana(estado.fecha);
   const contenedor = document.getElementById("listaRapidaAliadoesHoy");
   const lblDia = document.getElementById("lblDiaProgramacion");
@@ -909,11 +1111,13 @@ function obtenerProductosDeProveedorSegunPerfil(prov) {
 }
 
 window.seleccionarProveedor = function(id, nombreProdEspecifico = null) {
-  const prov = estado.catalogo.find(p => p.id === id);
+  const prov = (id && typeof id === "object") ? id : estado.catalogo.find(p => p.id === id);
   if (!prov) return;
 
   estado.proveedorSeleccionado = prov;
   estado.edicionTarjetaCompleta = false;
+  estado.paradasCorte = [];
+  document.body.classList.toggle("corte-independiente", Boolean(prov.corteIndependiente));
   document.getElementById("inputBuscarProveedor").value = prov.nombreComun;
   document.getElementById("listaSugerencias").classList.add("hidden");
 
@@ -1018,9 +1222,12 @@ window.seleccionarProveedor = function(id, nombreProdEspecifico = null) {
         clienteDestino: it.clienteDestino || "General / Planta",
         observaciones: it.observaciones || "",
         modalidadBrocoli: modBrocoli,
-        condicionPagoBrocoli: (modBrocoli === "por corte") ? (it.condicionPagoBrocoli || "aviso previo para gestión del pago posterior") : ""
+        condicionPagoBrocoli: "",
+        ...datosCorte(it)
       };
     });
+    const itCorteExistente = itemsExistentesDeEsteProducto.find(esCortePropio);
+    estado.paradasCorte = itCorteExistente ? copiarParadas(paradasDe(itCorteExistente)) : [];
     mostrarToast(`✏️ Editando ${productosSeleccionadosCatalogo[0]?.producto || 'producto'} de ${prov.nombreComun}.`);
   } else {
     estado.pedidoIdEnEdicion = pedidoExistenteHoy ? pedidoExistenteHoy.id : null;
@@ -1036,7 +1243,7 @@ window.seleccionarProveedor = function(id, nombreProdEspecifico = null) {
         precioBaseCatalogo: prod.precio,
         precioOriginalCatalogo: precioVigente,
         recargoFestivo: recargo,
-        unidad: prod.unidadMedida,
+        unidad: esBrocoli ? UNIDAD_CAJA_BROCOLI : prod.unidadMedida,
         vigente: prod.vigente,
         condicion: prod.condicion,
         notasComerciales: prod.notas,
@@ -1045,7 +1252,8 @@ window.seleccionarProveedor = function(id, nombreProdEspecifico = null) {
         clienteDestino: "General / Planta",
         observaciones: "",
         modalidadBrocoli: esBrocoli ? "por cajas" : "",
-        condicionPagoBrocoli: ""
+        condicionPagoBrocoli: "",
+        ...datosCorte(null)
       };
     });
   }
@@ -1077,7 +1285,7 @@ window.seleccionarOtroProductoDelMismoProveedor = function(nombreProducto, modo 
     precioBaseCatalogo: prodCat.precio,
     precioOriginalCatalogo: precioVigente,
     recargoFestivo: recargo,
-    unidad: prodCat.unidadMedida,
+    unidad: esBrocoli ? UNIDAD_CAJA_BROCOLI : prodCat.unidadMedida,
     vigente: prodCat.vigente,
     condicion: prodCat.condicion,
     notasComerciales: prodCat.notas,
@@ -1086,7 +1294,8 @@ window.seleccionarOtroProductoDelMismoProveedor = function(nombreProducto, modo 
     clienteDestino: "General / Planta",
     observaciones: "",
     modalidadBrocoli: esBrocoli ? "por cajas" : "",
-    condicionPagoBrocoli: ""
+    condicionPagoBrocoli: "",
+    ...datosCorte(null)
   });
   renderizarFilasProductos();
   mostrarToast(`➕ Se agregó '${prodCat.producto}' al formulario.`);
@@ -1111,11 +1320,13 @@ window.editarRegistroPedido = function(idPedido) {
       tiempoFinca: ped.proveedor.tiempoFinca || "30 min",
       responsableTransporte: ped.proveedor.responsableTransporte || "TERCERO",
       encargadoLogistica: ped.proveedor.encargadoLogistica || PERFILES[estado.perfilActivo].nombre,
+      corteIndependiente: Boolean(ped.proveedor.corteIndependiente),
       productos: []
     };
   }
 
   estado.proveedorSeleccionado = prov;
+  document.body.classList.toggle("corte-independiente", Boolean(prov.corteIndependiente));
   estado.pedidoIdEnEdicion = ped.id;
   estado.edicionTarjetaCompleta = true;
 
@@ -1172,11 +1383,14 @@ window.editarRegistroPedido = function(idPedido) {
       clienteDestino: it.clienteDestino || "General / Planta",
       observaciones: it.observaciones || "",
       modalidadBrocoli: modBrocoli,
-      condicionPagoBrocoli: (modBrocoli === "por corte") ? (it.condicionPagoBrocoli || "aviso previo para gestión del pago posterior") : ""
+      condicionPagoBrocoli: "",
+      ...datosCorte(it)
     };
   });
 
   estado.filasProductos = filasCargadas;
+  const itCorteEditado = ped.items.find(esCortePropio);
+  estado.paradasCorte = itCorteEditado ? copiarParadas(paradasDe(itCorteEditado)) : [];
   renderizarFilasProductos();
   if (panel) panel.scrollIntoView({ behavior: "smooth", block: "start" });
   mostrarToast(`✏️ Pedido de ${prov.nombreComun} cargado para corrección.`);
@@ -1197,7 +1411,8 @@ window.agregarFilaLibre = function() {
     clienteDestino: "General / Planta",
     observaciones: "",
     modalidadBrocoli: "",
-    condicionPagoBrocoli: ""
+    condicionPagoBrocoli: "",
+    ...datosCorte(null)
   });
   renderizarFilasProductos();
 };
@@ -1226,7 +1441,8 @@ window.repartirProductoEnOtroCliente = function(index) {
     clienteDestino: destinoSugerido,
     observaciones: filaBase.observaciones || "",
     modalidadBrocoli: filaBase.modalidadBrocoli || "",
-    condicionPagoBrocoli: filaBase.condicionPagoBrocoli || "",
+    condicionPagoBrocoli: "",
+    ...datosCorte(filaBase),
     esFraccionada: true
   };
 
@@ -1252,6 +1468,7 @@ window.actualizarValorFila = function(index, campo, valor, inputEl = null) {
     } else if (inputEl) {
       inputEl.value = "";
     }
+    actualizarSumaParadas();
     actualizarSubtotalesEnVivoUI();
     return;
   }
@@ -1265,6 +1482,7 @@ window.actualizarValorFila = function(index, campo, valor, inputEl = null) {
     if (esBrocoli && !estado.filasProductos[index].modalidadBrocoli) {
       estado.filasProductos[index].modalidadBrocoli = "por cajas";
       estado.filasProductos[index].condicionPagoBrocoli = "";
+      if (!/caja/i.test(estado.filasProductos[index].unidad || "")) estado.filasProductos[index].unidad = UNIDAD_CAJA_BROCOLI;
       renderizarFilasProductos();
       return;
     }
@@ -1272,10 +1490,9 @@ window.actualizarValorFila = function(index, campo, valor, inputEl = null) {
 
   // Si cambia la modalidad de Brócoli: "por cajas" no requiere pago posterior; "por corte" habilita aviso de pago posterior o pago inmediato
   if (campo === "modalidadBrocoli") {
-    if (valor === "por cajas") {
-      estado.filasProductos[index].condicionPagoBrocoli = "";
-    } else if (valor === "por corte" && !estado.filasProductos[index].condicionPagoBrocoli) {
-      estado.filasProductos[index].condicionPagoBrocoli = "aviso previo para gestión del pago posterior";
+    estado.filasProductos[index].condicionPagoBrocoli = "";
+    if (valor === "por corte" && estado.paradasCorte.length === 0) {
+      estado.paradasCorte.push(paradaVacia(estado.proveedorSeleccionado && !estado.proveedorSeleccionado.corteIndependiente ? estado.proveedorSeleccionado.nombreComun : ""));
     }
     renderizarFilasProductos();
     return;
@@ -1351,12 +1568,113 @@ window.cancelarCapturaProveedor = function() {
   estado.proveedorSeleccionado = null;
   estado.pedidoIdEnEdicion = null;
   estado.filasProductos = [];
+  estado.paradasCorte = [];
+  document.body.classList.remove("corte-independiente");
   const panel = document.getElementById("panelPedidoProveedor");
   if (panel) panel.classList.add("hidden");
   const inputBuscar = document.getElementById("inputBuscarProveedor");
   if (inputBuscar) inputBuscar.value = "";
   mostrarToast("↩️ Ficha cerrada y formulario cancelado");
 };
+
+// ==========================================
+// PARADAS DEL CORTE PROPIO (una ruta puede tener varias: cada una con proveedor, N° de corte, lugar y cajas)
+// Las paradas son del pedido de brócoli completo; no dependen de a qué tienda va cada línea.
+// ==========================================
+function cajasPedidasCortePropio() {
+  return estado.filasProductos
+    .filter(f => esProductoBrocoli(f.producto) && f.modalidadBrocoli === "por corte")
+    .reduce((a, f) => a + (parsearNumeroMiles(f.cantidad) || 0), 0);
+}
+
+function htmlEditorParadas() {
+  const paradas = estado.paradasCorte;
+  const varias = paradas.length > 1;
+  const campo = (j, clave, etiqueta, placeholder, extra) => `
+    <div>
+      <label class="block text-[10px] font-bold text-emerald-900 mb-1" for="inputParada${clave}_${j}">${etiqueta}</label>
+      <input type="text" ${extra || ""} id="inputParada${clave}_${j}" value="${esc(paradas[j][clave.toLowerCase()])}" placeholder="${placeholder}"
+        oninput="actualizarParadaCorte(${j}, '${clave.toLowerCase()}', this.value)"
+        class="w-full h-10 px-2.5 rounded-xl border border-emerald-400 bg-white font-bold text-slate-900 outline-none focus:ring-2 focus:ring-emerald-600">
+    </div>`;
+  const tarjetas = paradas.map((p, j) => `
+    <div class="bg-white border border-amber-300 rounded-xl p-2.5 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-black text-slate-900 uppercase">${varias ? `Parada ${j + 1} de ${paradas.length}` : "Datos del corte"}</span>
+        ${varias ? `<button type="button" onclick="quitarParadaCorte(${j})" class="text-[11px] font-bold text-rose-700 border border-rose-200 bg-rose-50 rounded-lg px-2 py-1">✕ Quitar</button>` : ""}
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+        ${campo(j, "Proveedor", "Nombre del proveedor *", "Quién vende o corta")}
+        ${campo(j, "Telefono", "Teléfono del proveedor", "Ej. 3001234567", 'inputmode="tel"')}
+        ${campo(j, "Numero", "N° de corte *", "Ej. 12")}
+        ${campo(j, "Lugar", "Lugar del corte *", "Finca, vereda o ruta")}
+        ${varias ? campo(j, "Cajas", "Cajas de esta parada *", "Ej. 300", 'inputmode="numeric"') : ""}
+      </div>
+    </div>`).join("");
+  return `
+    <div class="space-y-2">
+      ${tarjetas}
+      <button type="button" onclick="agregarParadaCorte()" class="w-full text-xs font-black text-amber-900 bg-amber-100 border border-amber-300 rounded-xl py-2 px-3">＋ Agregar otra parada del corte</button>
+      ${varias ? `<p id="lblSumaParadas" class="text-xs font-bold"></p>` : ""}
+    </div>`;
+}
+
+window.agregarParadaCorte = function() {
+  estado.paradasCorte.push(paradaVacia(""));
+  renderizarFilasProductos();
+};
+
+window.quitarParadaCorte = function(j) {
+  if (estado.paradasCorte.length <= 1) return;
+  estado.paradasCorte.splice(j, 1);
+  renderizarFilasProductos();
+};
+
+window.actualizarParadaCorte = function(j, campo, valor) {
+  const p = estado.paradasCorte[j];
+  if (!p) return;
+  p[campo] = valor;
+  if (campo === "cajas") actualizarSumaParadas();
+};
+
+// "Cajas en las paradas: 700 de 1.000 pedidas" (verde si coincide, rojo si no)
+function actualizarSumaParadas() {
+  const el = document.getElementById("lblSumaParadas");
+  if (!el) return;
+  const suma = estado.paradasCorte.reduce((a, p) => a + (parsearNumeroMiles(p.cajas) || 0), 0);
+  const total = cajasPedidasCortePropio();
+  const ok = suma === total && total > 0;
+  el.className = `text-xs font-bold ${ok ? "text-emerald-800" : "text-rose-700"}`;
+  el.innerText = ok
+    ? `✓ Las ${fmtMiles(suma)} cajas de las paradas coinciden con lo pedido.`
+    : `Cajas en las paradas: ${fmtMiles(suma)} de ${fmtMiles(total)} pedidas.`;
+}
+
+// Revisa las paradas antes de guardar. Devuelve null si todo está bien.
+function validarParadasCorte() {
+  const filasCorte = estado.filasProductos.filter(f => esProductoBrocoli(f.producto) && f.modalidadBrocoli === "por corte" && parsearNumeroMiles(f.cantidad) > 0);
+  if (filasCorte.length === 0) return null;
+  const paradas = estado.paradasCorte;
+  if (paradas.length === 0) return { mensaje: "Agrega al menos una parada del corte propio.", foco: null };
+  for (let j = 0; j < paradas.length; j++) {
+    const p = paradas[j];
+    const n = paradas.length > 1 ? ` de la parada ${j + 1}` : "";
+    if (!String(p.proveedor || "").trim()) return { mensaje: `Falta el nombre del proveedor${n}.`, foco: `inputParadaProveedor_${j}` };
+    if (!String(p.numero || "").trim()) return { mensaje: `Falta el N° de corte${n}.`, foco: `inputParadaNumero_${j}` };
+    if (!String(p.lugar || "").trim()) return { mensaje: `Falta el lugar del corte${n}.`, foco: `inputParadaLugar_${j}` };
+  }
+  if (paradas.length > 1) {
+    for (let j = 0; j < paradas.length; j++) {
+      if (!(parsearNumeroMiles(paradas[j].cajas) > 0)) return { mensaje: `Escribe las cajas de la parada ${j + 1}.`, foco: `inputParadaCajas_${j}` };
+    }
+    const suma = paradas.reduce((a, p) => a + parsearNumeroMiles(p.cajas), 0);
+    const total = filasCorte.reduce((a, f) => a + parsearNumeroMiles(f.cantidad), 0);
+    if (suma !== total) {
+      return { mensaje: `Las cajas de las paradas (${fmtMiles(suma)}) no coinciden con las cajas pedidas de brócoli corte propio (${fmtMiles(total)}).`, foco: "inputParadaCajas_0" };
+    }
+  }
+  return null;
+}
 
 function renderizarFilasProductos() {
   const contenedor = document.getElementById("contenedorFilasProductos");
@@ -1371,6 +1689,8 @@ function renderizarFilasProductos() {
     conteoPorProducto[key] = (conteoPorProducto[key] || 0) + 1;
     sumaPorProducto[key] = (sumaPorProducto[key] || 0) + (parseFloat(f.cantidad) || 0);
   });
+
+  const idxPrimerCorte = estado.filasProductos.findIndex(f => esProductoBrocoli(f.producto) && f.modalidadBrocoli === "por corte");
 
   contenedor.innerHTML = estado.filasProductos.map((fila, idx) => {
     const cantNum = parseFloat(fila.cantidad) || 0;
@@ -1387,7 +1707,7 @@ function renderizarFilasProductos() {
     }
 
     const estadoVigencia = fila.vigente ? 
-      `<span class="bg-emerald-100/90 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold px-2 py-0.5 rounded-full">Vigente: SÍ</span>` :
+      `<span data-avanzado class="bg-emerald-100/90 text-emerald-800 border border-emerald-200 text-[10px] font-extrabold px-2 py-0.5 rounded-full">Vigente: SÍ</span>` :
       `<span class="bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-extrabold px-2 py-0.5 rounded-full">⚠️ Vigente: NO (Validar)</span>`;
 
     const estiloTarjetaFila = fila.esFraccionada
@@ -1480,44 +1800,24 @@ function renderizarFilasProductos() {
           </div>
         ` : ''}
 
-        <!-- 🥦 ITEM 5: OPCIONES ESPECIALES DEL BRÓCOLI (1° POR CAJAS SIN PAGO POSTERIOR / 2° POR CORTE CON AVISO DE PAGO POSTERIOR O PAGO INMEDIATO) -->
+        <!-- 🥦 BRÓCOLI: ORIGEN DE LA COMPRA (PROVEEDOR POR CAJAS / CORTE PROPIO) -->
         ${esBrocoli ? `
-          <div class="bg-emerald-50/90 border-2 border-emerald-300 rounded-2xl p-2.5 space-y-2">
-            <div class="flex items-center justify-between">
+          <div class="bg-emerald-50/90 border-2 ${fila.modalidadBrocoli === 'por corte' ? 'border-amber-400' : 'border-emerald-300'} rounded-2xl p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-black text-emerald-950 uppercase flex items-center gap-1">
-                <span>🥦</span> Opciones de Compra de Brócoli:
+                <span>🥦</span> Brócoli ${fila.modalidadBrocoli === 'por corte' ? '— corte propio' : 'del proveedor'}
               </span>
-              <span class="text-[10px] font-bold bg-emerald-200 text-emerald-950 px-2 py-0.5 rounded-full">
-                ${fila.modalidadBrocoli === 'por cajas' ? '📦 Por cajas (Estándar)' : '🔪 Por corte'}
+              <span class="text-[10px] font-black ${fila.modalidadBrocoli === 'por corte' ? 'bg-amber-400 text-slate-950' : 'bg-emerald-200 text-emerald-950'} px-2 py-0.5 rounded-full">
+                ${fila.modalidadBrocoli === 'por corte' ? 'CORTE PROPIO' : 'PROVEEDOR · CAJAS'}
               </span>
             </div>
-            <div class="grid grid-cols-1 ${fila.modalidadBrocoli === 'por corte' ? 'sm:grid-cols-2' : ''} gap-2 text-xs">
-              <div>
-                <label class="block text-[10px] font-bold text-emerald-900 mb-1">1. Modalidad de Compra:</label>
-                <select 
-                  onchange="actualizarValorFila(${idx}, 'modalidadBrocoli', this.value)"
-                  class="w-full h-10 px-2.5 rounded-xl border border-emerald-400 bg-white font-black text-emerald-950 text-xs outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer"
-                >
-                  <option value="por cajas" ${fila.modalidadBrocoli === 'por cajas' ? 'selected' : ''}>📦 Por cajas (No requiere pago posterior)</option>
-                  <option value="por corte" ${fila.modalidadBrocoli === 'por corte' ? 'selected' : ''}>🔪 Por corte</option>
-                </select>
-              </div>
-              ${fila.modalidadBrocoli === 'por corte' ? `
-                <div>
-                  <label class="block text-[10px] font-bold text-emerald-900 mb-1">2. Condición de Pago (Por corte):</label>
-                  <select 
-                    onchange="actualizarValorFila(${idx}, 'condicionPagoBrocoli', this.value)"
-                    class="w-full h-10 px-2.5 rounded-xl border border-emerald-400 bg-white font-black text-emerald-950 text-xs outline-none focus:ring-2 focus:ring-emerald-600 cursor-pointer"
-                  >
-                    <option value="aviso previo para gestión del pago posterior" ${fila.condicionPagoBrocoli === 'aviso previo para gestión del pago posterior' ? 'selected' : ''}>🕒 Aviso de pago posterior</option>
-                    <option value="pago inmediato" ${fila.condicionPagoBrocoli === 'pago inmediato' ? 'selected' : ''}>💵 Pago inmediato</option>
-                  </select>
-                </div>
-              ` : ''}
-            </div>
+            ${fila.modalidadBrocoli === 'por corte' ? (idx === idxPrimerCorte
+              ? htmlEditorParadas()
+              : `<p class="text-[11px] text-emerald-900">Esta línea usa las mismas paradas del corte de la primera línea de brócoli corte propio.</p>`) : `
+              <p class="text-[11px] text-emerald-900">Compra por cajas: la cantidad va en cajas y el precio es por caja.</p>
+            `}
           </div>
         ` : ''}
-
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs pt-1">
           
           <!-- Cantidad con Puntos de Mil e Incrementos Rápidos para Móvil -->
@@ -1569,11 +1869,11 @@ function renderizarFilasProductos() {
           </div>
 
           <div class="sm:col-span-3">
-            <label class="block font-semibold text-slate-600 mb-1">Presentación / Obs.</label>
+            <label class="block font-semibold text-slate-600 mb-1">${esBrocoli ? 'Especificaciones' : 'Presentación / Obs.'}</label>
             <input 
               type="text" 
               value="${esc(fila.observaciones)}" 
-              placeholder="Observaciones opcionales..."
+              placeholder="${esBrocoli ? 'Ej. peso 500 a 900 g, calibre…' : 'Observaciones opcionales...'}"
               oninput="actualizarValorFila(${idx}, 'observaciones', this.value)"
               class="w-full h-11 px-3 py-2 rounded-xl border border-slate-300 bg-white font-normal text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none text-xs shadow-2xs"
             >
@@ -1614,6 +1914,7 @@ function renderizarFilasProductos() {
     }
   }
 
+  actualizarSumaParadas();
   actualizarSubtotalesEnVivoUI();
 }
 
@@ -1623,6 +1924,15 @@ function renderizarFilasProductos() {
 window.guardarPedidoCompletoProveedor = function() {
   if (!estado.proveedorSeleccionado) {
     alert("Por favor selecciona primero un Aliado.");
+    return;
+  }
+
+  // El corte propio se valida primero: datos de cada parada y que sus cajas sumen lo pedido
+  const errorCorte = validarParadasCorte();
+  if (errorCorte) {
+    alert(`⛔ FALTAN DATOS DEL CORTE PROPIO\n\n${errorCorte.mensaje}`);
+    const campoCorte = errorCorte.foco ? document.getElementById(errorCorte.foco) : null;
+    if (campoCorte) campoCorte.focus();
     return;
   }
 
@@ -1647,9 +1957,7 @@ window.guardarPedidoCompletoProveedor = function() {
       const prodLower = f.producto.trim().toLowerCase();
       const esBrocoli = prodLower.includes("brócoli") || prodLower.includes("brocoli");
       const modBrocoli = esBrocoli ? (f.modalidadBrocoli || "por cajas") : "";
-      const condPagoBrocoli = (esBrocoli && modBrocoli === "por corte")
-        ? (f.condicionPagoBrocoli || "aviso previo para gestión del pago posterior")
-        : "";
+      const esCorte = esBrocoli && modBrocoli === "por corte";
 
       itemsValidos.push({
         id: "item-" + Date.now() + "-" + i,
@@ -1661,9 +1969,10 @@ window.guardarPedidoCompletoProveedor = function() {
         clienteDestino: f.clienteDestino || "General / Planta",
         observaciones: f.observaciones.trim(),
         vigente: f.vigente,
-        condicion: condPagoBrocoli ? condPagoBrocoli : (f.condicion || ""),
+        condicion: f.condicion || "",
         modalidadBrocoli: modBrocoli,
-        condicionPagoBrocoli: condPagoBrocoli,
+        condicionPagoBrocoli: "",
+        ...(esCorte ? datosCorte({ paradas: estado.paradasCorte }) : datosCorte(null)),
         notasComerciales: f.notasComerciales || "",
         negociador: f.negociador || PERFILES[estado.perfilActivo].nombre
       });
@@ -1688,6 +1997,9 @@ window.guardarPedidoCompletoProveedor = function() {
 
   const hayAlertaPreciosSinActualizar = localStorage.getItem("agri_alerta_precios_sin_actualizar_" + obtenerClaveCorteQuincenal(estado.fecha)) === "true";
 
+  // Corte propio independiente: el "proveedor" del pedido sale de las paradas escritas
+  const pFinal = p.corteIndependiente ? datosProveedorCortePropio(p, estado.paradasCorte) : p;
+
   const nuevoRegistro = {
     id: "ped-" + Date.now(),
     fecha: estado.fecha,
@@ -1695,11 +2007,12 @@ window.guardarPedidoCompletoProveedor = function() {
     usuarioNombre: PERFILES[estado.perfilActivo].nombre,
     alertaPreciosSinActualizar: hayAlertaPreciosSinActualizar,
     proveedor: {
-      id: p.id,
-      nombreComun: p.nombreComun,
-      razonSocialFactura: p.razonSocialFactura,
-      contacto: p.contacto || "",
-      ubicacion: p.ubicacion || "",
+      id: pFinal.id,
+      nombreComun: pFinal.nombreComun,
+      razonSocialFactura: pFinal.razonSocialFactura,
+      contacto: pFinal.contacto || "",
+      ubicacion: pFinal.ubicacion || "",
+      corteIndependiente: Boolean(p.corteIndependiente),
       horaPlanta: horaPlantaConfirmada,
       horaCampo: p.horaCampo || "",
       tiempoFinca: p.tiempoFinca || "",
@@ -1714,7 +2027,7 @@ window.guardarPedidoCompletoProveedor = function() {
   if (estado.pedidoIdEnEdicion) {
     idxExistente = estado.pedidos.findIndex(ped => ped.id === estado.pedidoIdEnEdicion);
   }
-  if (idxExistente === -1) {
+  if (idxExistente === -1 && !p.corteIndependiente) {
     idxExistente = estado.pedidos.findIndex(ped => 
       ped.fecha === estado.fecha && 
       ped.usuarioId === estado.perfilActivo && 
@@ -1725,6 +2038,9 @@ window.guardarPedidoCompletoProveedor = function() {
   const esCorreccion = (idxExistente !== -1);
   if (idxExistente !== -1) {
     estado.pedidos[idxExistente].proveedor.horaPlanta = horaPlantaConfirmada;
+    if (p.corteIndependiente) {
+      Object.assign(estado.pedidos[idxExistente].proveedor, { nombreComun: pFinal.nombreComun, contacto: pFinal.contacto || "", ubicacion: pFinal.ubicacion || "", corteIndependiente: true });
+    }
     if (hayAlertaPreciosSinActualizar) {
       estado.pedidos[idxExistente].alertaPreciosSinActualizar = true;
     }
@@ -1748,11 +2064,13 @@ window.guardarPedidoCompletoProveedor = function() {
 
   guardarPedidosEnStorage();
 
-  const nombreG = p.nombreComun;
+  const nombreG = pFinal.nombreComun;
   estado.proveedorSeleccionado = null;
   estado.pedidoIdEnEdicion = null;
   estado.edicionTarjetaCompleta = false;
   estado.filasProductos = [];
+  estado.paradasCorte = [];
+  document.body.classList.remove("corte-independiente");
   document.getElementById("inputBuscarProveedor").value = "";
   document.getElementById("panelPedidoProveedor").classList.add("hidden");
 
@@ -1923,7 +2241,8 @@ window.descargarExcelEntregaIndividual = function(idEntrega) {
         "Precio Unitario ($)": it.precioUnitario,
         "Subtotal ($)": it.subtotalEstimado,
         "Destino Cliente": it.clienteDestino,
-        "Observaciones": it.observaciones || ""
+        "Observaciones": it.observaciones || "",
+        ...columnasCorteExcel(it)
       });
     });
   });
@@ -1939,6 +2258,7 @@ window.descargarExcelEntregaIndividual = function(idEntrega) {
 // RENDERIZADO DEL CONSOLIDADO DEL DÍA
 // ==========================================
 function renderizarPedidosDelDia() {
+  renderizarInicioSencillo();
   const pedidosFecha = estado.pedidos.filter(p => {
     if (p.fecha !== estado.fecha) return false;
     if (estado.perfilActivo === 'admin') {
@@ -2032,7 +2352,7 @@ function renderizarPedidosDelDia() {
       <div class="text-center py-12 text-slate-400 surface-card rounded-3xl p-6 sm:p-8">
         <div class="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-3xl mx-auto mb-3 shadow-inner">📦</div>
         <p class="text-sm sm:text-base font-extrabold text-slate-800">No hay pedidos programados para hoy (${PERFILES[estado.perfilActivo].nombre})</p>
-        <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto">Selecciona un Aliado en el buscador o haz clic en un producto del semáforo superior para comenzar.</p>
+        <p class="text-xs text-slate-500 mt-1 max-w-md mx-auto"><span class="solo-normal">Selecciona un Aliado en el buscador o haz clic en un producto del semáforo superior para comenzar.</span><span class="solo-sencillo">Toca "Pedir" en la lista de proveedores para empezar.</span></p>
       </div>
     `;
     return;
@@ -2082,7 +2402,7 @@ function renderizarPedidosDelDia() {
           <div class="bg-slate-50/90 border border-slate-200/80 rounded-2xl p-3 flex items-center justify-between gap-2 shadow-2xs">
             <div class="space-y-1">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="font-black text-slate-900 text-xs">${esc(it.producto)}${it.modalidadBrocoli ? ` (${esc(it.modalidadBrocoli)})` : ''}</span>
+                <span class="font-black text-slate-900 text-xs">${esc(it.producto)}${etiquetaOrigenBrocoli(it) ? ` (${esc(etiquetaOrigenBrocoli(it))})` : ''}</span>
                 <span class="px-2 py-0.5 rounded-full font-extrabold text-[10px] ${
                   it.clienteDestino.includes("Alkosto") ? "bg-indigo-100 text-indigo-900 border border-indigo-300" :
                   it.clienteDestino.includes("Ara") ? "bg-amber-100 text-amber-800 border border-amber-300" :
@@ -2092,6 +2412,7 @@ function renderizarPedidosDelDia() {
               <p class="text-[11px] text-slate-500 tabular-nums">
                 ${it.precioUnitario > 0 ? `Precio: $ ${esc(it.precioUnitario.toLocaleString('es-CO'))} / ${esc(it.unidad)}` : 'Precio no pactado'}
                 ${it.condicionPagoBrocoli ? ` • <span class="text-emerald-800 font-bold">${esc(it.condicionPagoBrocoli)}</span>` : ''}
+                ${esCortePropio(it) ? `<span class="block text-amber-900 font-bold">🔪 ${esc(textoCortePropio(it))}</span>` : ''}
                 ${it.observaciones ? ` • <span class="text-amber-800 font-semibold">${esc(it.observaciones)}</span>` : ''}
               </p>
             </div>
@@ -2121,8 +2442,9 @@ function renderizarPedidosDelDia() {
             ${ped.items.map(it => `
               <tr class="hover:bg-emerald-50/30 transition">
                 <td class="py-2 font-extrabold text-slate-900">
-                  ${esc(it.producto)}${it.modalidadBrocoli ? ` <span class="text-emerald-700 font-black">(${esc(it.modalidadBrocoli)})</span>` : ''}
+                  ${esc(it.producto)}${etiquetaOrigenBrocoli(it) ? ` <span class="text-emerald-700 font-black">(${esc(etiquetaOrigenBrocoli(it))})</span>` : ''}
                   ${it.condicionPagoBrocoli ? `<div class="text-[10px] text-slate-500 font-medium">Condición: ${esc(it.condicionPagoBrocoli)}</div>` : ''}
+                  ${esCortePropio(it) ? `<div class="text-[11px] text-amber-900 font-bold">🔪 ${esc(textoCortePropio(it))}</div>` : ''}
                 </td>
                 <td class="py-2">
                   <span class="bg-emerald-50 text-emerald-900 px-2.5 py-0.5 rounded-lg font-black border border-emerald-200/80">
@@ -2232,11 +2554,11 @@ function obtenerPedidosFiltradosPorPerfilActual() {
   });
 }
 
-function exportarExcelPlanta() {
+function construirExcelPlanta() {
   const pedidosFecha = obtenerPedidosFiltradosPorPerfilActual();
   if (pedidosFecha.length === 0) {
     alert("No hay pedidos registrados en la fecha y perfil actual para exportar.");
-    return;
+    return null;
   }
 
   pedidosFecha.sort((a, b) => (a.proveedor.horaPlanta || "99:99").localeCompare(b.proveedor.horaPlanta || "99:99"));
@@ -2255,7 +2577,8 @@ function exportarExcelPlanta() {
         "Cantidad": it.cantidad,
         "Unidad Medida": it.unidad,
         "Cliente Destino": it.clienteDestino,
-        "Observaciones Operativas": it.observaciones || ""
+        "Observaciones Operativas": it.observaciones || "",
+        ...columnasCorteExcel(it)
       });
     });
   });
@@ -2265,15 +2588,21 @@ function exportarExcelPlanta() {
   const keys = Object.keys(filas[0]);
   hoja['!cols'] = keys.map(k => ({ wch: Math.max(k.length + 3, 16) }));
   XLSX.utils.book_append_sheet(libro, hoja, "Ruta Llegadas Planta");
-  XLSX.writeFile(libro, `Makand_PLANTA_Despachos_${estado.perfilActivo}_${estado.fecha}.xlsx`);
-  mostrarToast("🏭 Excel para Planta descargado");
+  return { libro, filas, pedidos: pedidosFecha, nombre: `Makand_PLANTA_Despachos_${estado.perfilActivo}_${estado.fecha}.xlsx`, titulo: "Excel para Planta", aviso: "🏭 Excel para Planta descargado" };
 }
 
-function exportarExcelAdministracion() {
+function exportarExcelPlanta() {
+  const r = construirExcelPlanta();
+  if (!r) return;
+  XLSX.writeFile(r.libro, r.nombre);
+  mostrarToast(r.aviso);
+}
+
+function construirExcelAdministracion() {
   const pedidosFecha = obtenerPedidosFiltradosPorPerfilActual();
   if (pedidosFecha.length === 0) {
     alert("No hay pedidos registrados en la fecha y perfil actual para exportar.");
-    return;
+    return null;
   }
 
   const filas = [];
@@ -2295,7 +2624,8 @@ function exportarExcelAdministracion() {
         "Cliente Destino": it.clienteDestino,
         "Condición Comercial": it.condicion || "Crédito Estándar",
         "Notas Comerciales": it.notasComerciales || "",
-        "Observaciones": it.observaciones || ""
+        "Observaciones": it.observaciones || "",
+        ...columnasCorteExcel(it)
       });
     });
   });
@@ -2321,10 +2651,126 @@ function exportarExcelAdministracion() {
   const keys = Object.keys(filas[0]);
   hoja['!cols'] = keys.map(k => ({ wch: Math.max(k.length + 3, 20) }));
   XLSX.utils.book_append_sheet(libro, hoja, "Liquidación y Compras");
-  XLSX.writeFile(libro, `Makand_ADMINISTRACION_Compras_${estado.fecha}.xlsx`);
-  mostrarToast("💼 Excel de Administración descargado");
+  return { libro, filas, pedidos: pedidosFecha, nombre: `Makand_ADMINISTRACION_Compras_${estado.fecha}.xlsx`, titulo: "Excel de Administración", aviso: "💼 Excel de Administración descargado" };
 }
 
+function exportarExcelAdministracion() {
+  const r = construirExcelAdministracion();
+  if (!r) return;
+  XLSX.writeFile(r.libro, r.nombre);
+  mostrarToast(r.aviso);
+}
+
+// ==========================================
+// ENVIAR EL EXCEL POR WHATSAPP (con revisión previa)
+// El Excel se arma, se muestra para revisarlo y, al confirmar, se comparte con WhatsApp:
+// la persona elige el grupo (Planta o Administración). Una página web no puede escoger el grupo sola.
+// ==========================================
+let excelPendiente = null;
+const COLUMNAS_REVISION = {
+  planta: ["Hora en Planta", "Aliado (Campo)", "Producto", "Cantidad", "Unidad Medida", "Cliente Destino", "Observaciones Operativas", "Origen", "Proveedor del corte", "Teléfono del proveedor", "N° de corte", "Lugar del corte", "Paradas del corte"],
+  admin: ["Aliado (Campo)", "Producto", "Cantidad", "Unidad", "Precio Unitario ($)", "Subtotal Estimado ($)", "Cliente Destino", "Observaciones", "Origen", "Proveedor del corte", "Teléfono del proveedor", "N° de corte", "Lugar del corte", "Paradas del corte"]
+};
+
+window.revisarYEnviarExcel = function(tipo) {
+  const r = tipo === "admin" ? construirExcelAdministracion() : construirExcelPlanta();
+  if (!r) return;
+  excelPendiente = { tipo, ...r };
+
+  const esAdmin = tipo === "admin";
+  const pedidos = r.pedidos || [];
+  const dinero = v => `$ ${fmtMiles(Math.round(Number(v) || 0))}`;
+  const nLineas = pedidos.reduce((a, p) => a + (p.items || []).length, 0);
+  const totalValor = pedidos.reduce((a, p) => a + (p.items || []).reduce((b, it) => b + (Number(it.subtotalEstimado) || 0), 0), 0);
+
+  const lblTitulo = document.getElementById("tituloRevisarExcel");
+  const lblSub = document.getElementById("subtituloRevisarExcel");
+  if (lblTitulo) lblTitulo.innerText = esAdmin ? "Revisa el Excel de Administración" : "Revisa el Excel de Planta";
+  if (lblSub) lblSub.innerText = `${formatearFechaLargaEspanol(estado.fecha)} · ${pedidos.length} ${pedidos.length === 1 ? "pedido" : "pedidos"} · ${nLineas} ${nLineas === 1 ? "línea" : "líneas"}. Si todo está bien, toca "Enviar por WhatsApp".`;
+
+  const columnas = esAdmin ? ["Producto", "Cantidad", "Precio", "Subtotal", "Destino"] : ["Producto", "Cantidad", "Destino", "Observaciones"];
+  const celda = "border-b border-slate-200 px-2 py-2 align-top";
+  const encabezado = `<thead><tr>${columnas.map(c => `<th class="px-2 py-1.5 text-left font-semibold text-slate-900 whitespace-nowrap" style="position:sticky;top:0;background:#e7ddd3;z-index:2">${c}</th>`).join("")}</tr></thead>`;
+
+  const bloques = pedidos.map(p => {
+    const prov = p.proveedor || {};
+    const titulo = `${prov.horaPlanta ? esc(prov.horaPlanta) + " · " : ""}${esc(prov.nombreComun || "")}${prov.contacto ? " · 📞 " + esc(prov.contacto) : ""}`;
+    const factura = (esAdmin && !prov.corteIndependiente && prov.razonSocialFactura) ? `<div class="text-sm font-normal opacity-90">Facturar a: ${esc(prov.razonSocialFactura)}</div>` : "";
+    const cabecera = `<tr><td colspan="${columnas.length}" class="px-2 py-2 font-bold text-base" style="background:#0e1f36;color:#fff">${titulo}${factura}</td></tr>`;
+
+    // Corte propio: el detalle de cada parada en un recuadro aparte
+    const itCorte = (p.items || []).find(esCortePropio);
+    let filaCorte = "";
+    if (itCorte) {
+      const paradas = paradasDe(itCorte);
+      filaCorte = `<tr><td colspan="${columnas.length}" class="px-2 py-2 border-b border-amber-300" style="background:#fff7d6">
+        <p class="font-bold text-base">🔪 Corte propio${paradas.length > 1 ? " — " + paradas.length + " paradas" : ""}</p>
+        ${paradas.map((q, i) => `<p class="text-base">${paradas.length > 1 ? `<b>${i + 1})</b> ` : ""}${esc(textoParada(q))}</p>`).join("")}
+      </td></tr>`;
+    }
+
+    const filas = (p.items || []).map(it => {
+      const cant = `${fmtMiles(it.cantidad)} ${esc(it.unidad || "")}`;
+      const dest = esc(it.clienteDestino || "");
+      const obs = esc(it.observaciones || "");
+      const cols = esAdmin
+        ? [esc(it.producto), cant, dinero(it.precioUnitario), dinero(it.subtotalEstimado), dest]
+        : [esc(it.producto), cant, dest, obs];
+      return `<tr>${cols.map((c, i) => `<td class="${celda} text-base ${i === 0 ? "font-semibold" : ""}">${c}</td>`).join("")}</tr>`;
+    }).join("");
+    return cabecera + filaCorte + filas;
+  }).join("");
+
+  const total = esAdmin ? `<tr><td colspan="${columnas.length}" class="px-2 py-2 font-bold text-base text-right" style="background:#e7ddd3">TOTAL COMPRAS: ${dinero(totalValor)}</td></tr>` : "";
+  const tabla = document.getElementById("tablaRevisarExcel");
+  if (tabla) {
+    tabla.innerHTML = `<div class="overflow-auto border border-slate-300 rounded-lg" style="max-height:55vh">
+      <table class="w-full" style="border-collapse:collapse">${encabezado}<tbody>${bloques}${total}</tbody></table>
+    </div>
+    <p class="text-sm text-slate-500 mt-2">Aquí ves lo principal. El archivo de Excel trae además columnas de detalle (razón social, notas y otros datos).</p>`;
+  }
+  const modal = document.getElementById("modalRevisarExcel");
+  if (modal) modal.classList.remove("hidden");
+};
+window.cerrarRevisarExcel = function() {
+  const modal = document.getElementById("modalRevisarExcel");
+  if (modal) modal.classList.add("hidden");
+};
+
+window.descargarExcelRevisado = function() {
+  if (!excelPendiente) return;
+  XLSX.writeFile(excelPendiente.libro, excelPendiente.nombre);
+  mostrarToast("📥 Excel descargado");
+};
+
+window.enviarExcelPorWhatsApp = async function() {
+  if (!excelPendiente) return;
+  const { libro, nombre, titulo } = excelPendiente;
+  const texto = `${titulo} · ${formatearFechaLargaEspanol(estado.fecha)}`;
+  const datos = XLSX.write(libro, { bookType: "xlsx", type: "array" });
+  const archivo = new File([datos], nombre, { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+
+  // Celular: se abre el menú de compartir con el archivo ya adjunto; se elige WhatsApp y el grupo
+  if (navigator.canShare && navigator.canShare({ files: [archivo] })) {
+    try {
+      await navigator.share({ files: [archivo], title: titulo, text: texto });
+      cerrarRevisarExcel();
+      mostrarToast("✅ Listo. Elige el grupo en WhatsApp.");
+    } catch (e) {
+      if (!e || e.name !== "AbortError") {
+        XLSX.writeFile(libro, nombre);
+        mostrarToast("📥 No se pudo abrir WhatsApp. Se descargó el Excel para enviarlo a mano.");
+      }
+    }
+    return;
+  }
+
+  // Computador: se descarga el Excel y se abre WhatsApp para adjuntarlo en el grupo
+  XLSX.writeFile(libro, nombre);
+  window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, "_blank");
+  cerrarRevisarExcel();
+  mostrarToast("📥 Excel descargado. En WhatsApp, elige el grupo y adjúntalo.");
+};
 function construirTextoWhatsApp() {
   const pedidosFecha = estado.pedidos.filter(p => p.fecha === estado.fecha);
   if (pedidosFecha.length === 0) return "";
@@ -2357,6 +2803,7 @@ function construirTextoWhatsApp() {
       ped.items.forEach(it => {
         const obs = it.observaciones ? ` - _${it.observaciones}_` : '';
         texto += `  • ${it.producto}: ${it.cantidad.toLocaleString('es-CO')} ${it.unidad}${obs}\n`;
+        lineasCortePropio(it).forEach(l => { texto += `    🔪 _${l.trim()}_\n`; });
       });
     });
   });
@@ -2371,7 +2818,8 @@ function construirTextoWhatsApp() {
         cantidad: it.cantidad,
         unidad: it.unidad,
         proveedor: ped.proveedor.nombreComun,
-        observaciones: it.observaciones
+        observaciones: it.observaciones,
+        corte: textoCortePropio(it)
       });
     });
   });
@@ -2386,6 +2834,7 @@ function construirTextoWhatsApp() {
     clientesMap[cliente].forEach(it => {
       const obs = it.observaciones ? ` (${it.observaciones})` : "";
       texto += `• ${it.producto}: ${it.cantidad.toLocaleString('es-CO')} ${it.unidad} [de ${it.proveedor}]${obs}\n`;
+      if (it.corte) texto += `   🔪 ${it.corte}\n`;
     });
   });
 
@@ -2784,7 +3233,7 @@ window.imprimirActaOficialGerencia = function() {
           <td class="p-1.5 border border-slate-300 font-bold">${esc(ped.proveedor.horaPlanta || '-')}</td>
           <td class="p-1.5 border border-slate-300 font-bold">${esc(ped.proveedor.nombreComun)}</td>
           <td class="p-1.5 border border-slate-300">${esc(ped.proveedor.razonSocialFactura)}</td>
-          <td class="p-1.5 border border-slate-300 font-bold text-slate-900">${esc(it.producto)}</td>
+          <td class="p-1.5 border border-slate-300 font-bold text-slate-900">${esc(it.producto)}${esCortePropio(it) ? `<div class="text-[10px] font-semibold">${esc(textoCortePropio(it))}</div>` : ''}</td>
           <td class="p-1.5 border border-slate-300 text-center font-bold">${esc(it.cantidad.toLocaleString('es-CO'))} ${esc(it.unidad)}</td>
           <td class="p-1.5 border border-slate-300 text-right">${it.precioUnitario > 0 ? `$ ${it.precioUnitario.toLocaleString('es-CO')}` : 'Sin pactar'}</td>
           <td class="p-1.5 border border-slate-300 text-right font-bold text-emerald-800">${sub > 0 ? `$ ${sub.toLocaleString('es-CO')}` : '-'}</td>
@@ -4206,7 +4655,7 @@ window.construirMensajeWhatsAppTercero = function(pedidoObj) {
   const fechaLarga = formatearFechaLargaEspanol(pedidoObj.fecha || estado.fecha);
   const nomComun = pedidoObj.proveedor.nombreComun || "Proveedor";
   const razonSocial = pedidoObj.proveedor.razonSocialFactura || "";
-  const encabezadoProveedor = (razonSocial && razonSocial.toLowerCase() !== nomComun.toLowerCase())
+  const encabezadoProveedor = (pedidoObj.proveedor.corteIndependiente) ? nomComun : (razonSocial && razonSocial.toLowerCase() !== nomComun.toLowerCase())
     ? `${nomComun} – ${razonSocial}`
     : nomComun;
 
@@ -4220,7 +4669,7 @@ window.construirMensajeWhatsAppTercero = function(pedidoObj) {
     const prodLower = (it.producto || "").toLowerCase();
     const esBrocoli = prodLower.includes("brócoli") || prodLower.includes("brocoli");
     const nombreProd = esBrocoli && it.modalidadBrocoli
-      ? `${it.producto} (${it.modalidadBrocoli.toLowerCase()})`
+      ? `${it.producto} (${etiquetaOrigenBrocoli(it).toLowerCase()})`
       : it.producto;
 
     const unidadMin = (it.unidad || "unidades").toLowerCase();
@@ -4231,12 +4680,14 @@ window.construirMensajeWhatsAppTercero = function(pedidoObj) {
 
     lineasDetalle.push(`${nombreProd}: ${cantFmt} ${unidadMin}.${destinoExtra}`);
 
+    lineasCortePropio(it).forEach(l => lineasDetalle.push(l));
+
     if (it.observaciones && it.observaciones.trim()) {
-      lineasDetalle.push(`Presentación: ${it.observaciones.trim()}.`);
+      lineasDetalle.push(`${esBrocoli ? "Especificaciones" : "Presentación"}: ${it.observaciones.trim()}.`);
     }
 
-    if (esBrocoli && it.modalidadBrocoli === "por corte" && it.condicionPagoBrocoli) {
-      lineasDetalle.push(`Condición comercial: ${it.condicionPagoBrocoli}.`);
+    if (esBrocoli) {
+      // Brócoli: no se especifica condición de pago
     } else if (!esBrocoli && it.condicion && it.condicion.trim() && it.condicion !== "ESTÁNDAR") {
       lineasDetalle.push(`Condición comercial: ${it.condicion.trim().toLowerCase()}.`);
     }
@@ -4302,7 +4753,8 @@ window.previsualizarWhatsAppProveedorActual = function() {
           observaciones: f.observaciones || "",
           condicion: f.condicion || "",
           modalidadBrocoli: f.modalidadBrocoli || "",
-          condicionPagoBrocoli: f.condicionPagoBrocoli || ""
+          condicionPagoBrocoli: "",
+          ...(esCortePropio(f) ? datosCorte({ paradas: estado.paradasCorte }) : datosCorte(null))
         });
       }
     }
@@ -4323,18 +4775,23 @@ window.previsualizarWhatsAppProveedorActual = function() {
       clienteDestino: "General / Planta",
       observaciones: "",
       modalidadBrocoli: primerProd.modalidadBrocoli || "",
-      condicionPagoBrocoli: primerProd.condicionPagoBrocoli || ""
+      condicionPagoBrocoli: "",
+      ...datosCorte(primerProd)
     });
   }
 
   const inputHora = document.getElementById("inputHoraPlantaLlegada");
+  const provVista = estado.proveedorSeleccionado.corteIndependiente
+    ? datosProveedorCortePropio(estado.proveedorSeleccionado, estado.paradasCorte)
+    : estado.proveedorSeleccionado;
   const pedSimulado = {
     fecha: estado.fecha,
     usuarioNombre: PERFILES[estado.perfilActivo].nombre,
     proveedor: {
-      nombreComun: estado.proveedorSeleccionado.nombreComun,
-      razonSocialFactura: estado.proveedorSeleccionado.razonSocialFactura,
-      contacto: estado.proveedorSeleccionado.contacto || "",
+      nombreComun: provVista.nombreComun,
+      razonSocialFactura: provVista.razonSocialFactura,
+      corteIndependiente: Boolean(estado.proveedorSeleccionado.corteIndependiente),
+      contacto: provVista.contacto || "",
       horaPlanta: (inputHora && inputHora.value) ? inputHora.value : (estado.proveedorSeleccionado.horaPlanta || "11:00"),
       responsableTransporte: estado.proveedorSeleccionado.responsableTransporte || "Tercero"
     },
@@ -4635,7 +5092,10 @@ window.verificarSiNuevoProvEsBrocoli = function(valorProducto) {
   if (!bloque) return;
   const v = (valorProducto || "").toLowerCase();
   if (v.includes("brócoli") || v.includes("brocoli")) {
-    bloque.classList.remove("hidden");
+    bloque.classList.add("hidden"); // el corte propio se pide desde su propio botón
+    // Brócoli se maneja en cajas: sugerir la unidad "Caja x 6"
+    const selUnidad = document.getElementById("selectNuevoProvUnidad");
+    if (selUnidad && !/caja/i.test(selUnidad.value)) selUnidad.value = UNIDAD_CAJA_BROCOLI;
     cambiarModalidadBrocoliNuevoProv(document.getElementById("selectNuevoProvBrocoliModalidad")?.value || "por cajas");
   } else {
     bloque.classList.add("hidden");
@@ -4643,13 +5103,9 @@ window.verificarSiNuevoProvEsBrocoli = function(valorProducto) {
 };
 
 window.cambiarModalidadBrocoliNuevoProv = function(modalidad) {
-  const contPago = document.getElementById("contenedorPagoBrocoliNuevoProv");
-  if (!contPago) return;
-  if (modalidad === "por corte") {
-    contPago.classList.remove("hidden");
-  } else {
-    contPago.classList.add("hidden");
-  }
+  const contCorte = document.getElementById("contenedorCorteNuevoProv");
+  if (!contCorte) return;
+  contCorte.classList.toggle("hidden", modalidad !== "por corte");
 };
 
 window.guardarPedidoProveedorNoAgregado = function() {
@@ -4673,9 +5129,15 @@ window.guardarPedidoProveedorNoAgregado = function() {
   const prodLower = producto.toLowerCase();
   const esBrocoli = prodLower.includes("brócoli") || prodLower.includes("brocoli");
   const modBrocoli = esBrocoli ? (document.getElementById("selectNuevoProvBrocoliModalidad")?.value || "por cajas") : "";
-  const pagoBrocoli = (esBrocoli && modBrocoli === "por corte")
-    ? (document.getElementById("selectNuevoProvBrocoliPago")?.value || "aviso previo para gestión del pago posterior")
-    : "";
+  const esCorte = esBrocoli && modBrocoli === "por corte";
+  const corteProv = (document.getElementById("inputNuevoProvCorteProveedor")?.value || "").trim();
+  const corteNum = (document.getElementById("inputNuevoProvCorteNumero")?.value || "").trim();
+  const corteLug = (document.getElementById("inputNuevoProvCorteLugar")?.value || "").trim();
+  if (esCorte && (!corteProv || !corteNum || !corteLug)) {
+    alert("⚠️ Para brócoli por corte propio completa:\n\n• Nombre del proveedor\n• N° de corte\n• Lugar del corte");
+    return;
+  }
+  const pagoBrocoli = "";
 
   const nuevoProvId = "prov-nuevo-" + Date.now();
   const fichaProveedor = {
@@ -4697,7 +5159,7 @@ window.guardarPedidoProveedorNoAgregado = function() {
         unidadMedida: unidad,
         negociador: PERFILES[estado.perfilActivo].nombre,
         vigente: true,
-        condicion: esBrocoli ? pagoBrocoli : "CONTADO / INMEDIATO",
+        condicion: esBrocoli ? "" : "CONTADO / INMEDIATO",
         notas: "Proveedor incorporado en operación"
       }
     ]
@@ -4736,9 +5198,12 @@ window.guardarPedidoProveedorNoAgregado = function() {
         clienteDestino: clienteDestino,
         observaciones: "",
         vigente: true,
-        condicion: esBrocoli ? pagoBrocoli : "CONTADO / INMEDIATO",
+        condicion: esBrocoli ? "" : "CONTADO / INMEDIATO",
         modalidadBrocoli: modBrocoli,
-        condicionPagoBrocoli: pagoBrocoli,
+        condicionPagoBrocoli: "",
+        corteProveedor: esCorte ? corteProv : "",
+        corteNumero: esCorte ? corteNum : "",
+        corteLugar: esCorte ? corteLug : "",
         notasComerciales: "Proveedor nuevo",
         negociador: PERFILES[estado.perfilActivo].nombre
       }
@@ -4757,7 +5222,7 @@ window.guardarPedidoProveedorNoAgregado = function() {
   }
 
   // Limpiar campos del modal
-  ["inputNuevoProvNombres", "inputNuevoProvApellidos", "inputNuevoProvTelefono", "inputNuevoProvProducto", "inputNuevoProvPrecio"].forEach(id => {
+  ["inputNuevoProvNombres", "inputNuevoProvApellidos", "inputNuevoProvTelefono", "inputNuevoProvProducto", "inputNuevoProvPrecio", "inputNuevoProvCorteProveedor", "inputNuevoProvCorteNumero", "inputNuevoProvCorteLugar"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
@@ -5028,13 +5493,14 @@ function obtenerFilasFiltradasSQL() {
         Aliado: ped.proveedor.nombreComun || "",
         razonSocial: ped.proveedor.razonSocialFactura || "",
         telefono: ped.proveedor.contacto || "",
-        producto: it.producto + (it.modalidadBrocoli ? ` (${it.modalidadBrocoli})` : ""),
+        producto: it.producto + (etiquetaOrigenBrocoli(it) ? ` (${etiquetaOrigenBrocoli(it)})` : ""),
+        origenCorte: textoCortePropio(it),
         cantidad: parsearNumeroMiles(it.cantidad),
         unidad: it.unidad || "UNIDADES",
         precioUnitario: parsearNumeroMiles(it.precioUnitario),
         subtotal: parsearNumeroMiles(it.subtotalEstimado) || (parsearNumeroMiles(it.cantidad) * parsearNumeroMiles(it.precioUnitario)),
         clienteDestino: it.clienteDestino || "General / Planta",
-        condicionPago: it.condicionPagoBrocoli || it.condicion || "Estándar",
+        condicionPago: esProductoBrocoli(it.producto) ? "" : (it.condicionPagoBrocoli || it.condicion || "Estándar"),
         observaciones: it.observaciones || ""
       });
     });
