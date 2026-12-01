@@ -10,6 +10,10 @@ function jsArg(v) {
   return esc(JSON.stringify(String(v ?? "")));
 }
 
+// 🔇 Confirmación WhatsApp a agricultores desactivada temporalmente (evita riesgo de baneo por spam).
+// Para reactivarla a futuro, cambia este valor a true.
+const HABILITAR_CONFIRMACION_WA_AGRICULTORES = false;
+
 // 🧪 PRUEBAS TEMPORALES: mientras tenga número, TODAS las confirmaciones WhatsApp a agricultores salen aquí.
 // Para volver a los números reales de cada agricultor en producción, deja esta constante vacía: "".
 const TELEFONO_PRUEBAS_AGRICULTORES_WA = "3232205036";
@@ -329,6 +333,7 @@ window.formatearInputMilesDirecto = function(inputEl) {
 };
 
 document.addEventListener("DOMContentLoaded", () => {
+  if (document.body) document.body.classList.toggle("wa-agricultores-activo", HABILITAR_CONFIRMACION_WA_AGRICULTORES);
   if (typeof inicializarModuloCiberseguridad === "function") inicializarModuloCiberseguridad();
   inicializarPerfil();
   cargarDatosIniciales();
@@ -434,6 +439,7 @@ window.nuevoCortePropio = function() {
 
 function aplicarModoSencillo() {
   const activo = estado.perfilActivo === "claudia";
+  document.body.classList.toggle("wa-agricultores-activo", HABILITAR_CONFIRMACION_WA_AGRICULTORES);
   document.body.classList.toggle("modo-sencillo", activo);
   if (!activo) {
     estado.productoSencilloActivo = null;
@@ -2825,7 +2831,7 @@ function renderizarPedidosDelDia() {
           <button type="button" onclick="editarRegistroPedido(${jsArg(ped.id)})" class="text-xs text-indigo-800 hover:text-indigo-950 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-2 sm:px-3 py-1.5 rounded-xl font-black transition active:scale-95 flex items-center gap-1 shadow-2xs" title="Corregir cantidades, precios, hora o destinos de este pedido">
             <span>✏️</span> <span class="hidden sm:inline">Corregir / </span><span>Editar</span>
           </button>
-          <button type="button" onclick="abrirModalConfirmacionWhatsAppPedido(${jsArg(ped.id)})" class="text-xs text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 sm:px-3 py-1.5 rounded-xl font-black transition active:scale-95 flex items-center gap-1 shadow-2xs" title="Confirmar pedido por WhatsApp con el proveedor o probar en mi WhatsApp">
+          <button type="button" data-wa-agricultores onclick="abrirModalConfirmacionWhatsAppPedido(${jsArg(ped.id)})" class="text-xs text-emerald-800 hover:text-emerald-950 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 sm:px-3 py-1.5 rounded-xl font-black transition active:scale-95 flex items-center gap-1 shadow-2xs" title="Confirmar pedido por WhatsApp con el proveedor o probar en mi WhatsApp">
             <span>📲</span> <span class="hidden sm:inline">Confirmar </span><span>WhatsApp</span>
           </button>
           <button type="button" onclick="eliminarRegistroPedido(${jsArg(ped.id)})" class="text-xs text-rose-600 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-2 sm:px-2.5 py-1.5 rounded-xl font-bold transition active:scale-95" title="Eliminar este pedido">
@@ -5875,8 +5881,12 @@ window.guardarPedidoProveedorNoAgregado = function() {
   renderizarListaProveedoresSugeridos();
   renderizarPedidosDelDia();
 
-  mostrarToast(`✅ Pedido creado para ${nombreCompleto}. Puedes confirmarlo por WhatsApp.`);
-  abrirModalConObjetoPedidoWA(nuevoPedido);
+  if (HABILITAR_CONFIRMACION_WA_AGRICULTORES) {
+    mostrarToast(`✅ Pedido creado para ${nombreCompleto}. Puedes confirmarlo por WhatsApp.`);
+    abrirModalConObjetoPedidoWA(nuevoPedido);
+  } else {
+    mostrarToast(`✅ Pedido creado para ${nombreCompleto}.`);
+  }
 };
 
 // ============================================================================

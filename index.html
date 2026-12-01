@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icono.svg">
   <title>Makand Pedidos - Abastecimiento y Despachos</title>
   <!-- Estilos Tailwind compilados y servidos desde la propia app (sin depender de un CDN externo) -->
-  <link rel="stylesheet" href="tailwind.css?v=8.0">
+  <link rel="stylesheet" href="tailwind.css?v=8.1">
   <style>
     /* 🛡️ CRITICAL CSS Y PROTECCIÓN CONTRA CAÍDAS DE CDN EN MÓVIL (iOS / Android) */
     /* Respaldo: tamaño del logo aunque los estilos tarden o fallen */
@@ -188,6 +188,9 @@
 
     /* Corte propio independiente: no hay ficha de proveedor del catálogo que mostrar */
     body.corte-independiente #fichaDetalleProv { display: none; }
+
+    /* Confirmación WhatsApp a agricultores: oculta por ahora (código preservado para reactivar a futuro) */
+    body:not(.wa-agricultores-activo) [data-wa-agricultores] { display: none !important; }
 
     /* Estilos Oficiales para Impresión y PDF Corporativo */
     @media print {
@@ -491,7 +494,7 @@
             <p class="text-base text-slate-600">Primero los revisas y luego eliges el grupo de WhatsApp.</p>
             <button type="button" onclick="revisarYEnviarExcel('planta')" class="w-full bg-emerald-600 text-white rounded-xl py-3 px-4 text-lg font-bold text-left">📲 Excel para Planta</button>
             <button type="button" onclick="revisarYEnviarExcel('admin')" class="w-full bg-emerald-600 text-white rounded-xl py-3 px-4 text-lg font-bold text-left">📲 Excel para Administración</button>
-            <button type="button" onclick="enviarConfirmacionColectivaWhatsApp()" class="w-full bg-slate-900 text-white rounded-xl py-3 px-4 text-lg font-bold text-left">📲 Confirmar todos los pedidos (WhatsApp colectivo)<span class="block text-sm font-normal text-slate-300">Un solo mensaje con todos los pedidos · Pruebas al 3232205036</span></button>
+            <button type="button" data-wa-agricultores onclick="enviarConfirmacionColectivaWhatsApp()" class="w-full bg-slate-900 text-white rounded-xl py-3 px-4 text-lg font-bold text-left">📲 Confirmar todos los pedidos (WhatsApp colectivo)<span class="block text-sm font-normal text-slate-300">Un solo mensaje con todos los pedidos · Pruebas al 3232205036</span></button>
           </div>
         </section>
 
@@ -638,7 +641,7 @@
               <button type="button" onclick="cancelarCapturaProveedor()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold py-2.5 px-3.5 rounded-xl text-xs uppercase tracking-wider transition active:scale-95 min-h-[44px] flex items-center justify-center border border-slate-700">
                 ✕ Cancelar
               </button>
-              <button type="button" onclick="previsualizarWhatsAppProveedorActual()" class="bg-gradient-to-b from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 text-white font-black py-2.5 px-3.5 rounded-xl text-xs uppercase tracking-wider transition active:scale-95 min-h-[44px] flex items-center justify-center gap-1.5 shadow-sm" title="Ver y probar confirmación formal por WhatsApp">
+              <button type="button" data-wa-agricultores onclick="previsualizarWhatsAppProveedorActual()" class="bg-gradient-to-b from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 text-white font-black py-2.5 px-3.5 rounded-xl text-xs uppercase tracking-wider transition active:scale-95 min-h-[44px] flex items-center justify-center gap-1.5 shadow-sm" title="Ver y probar confirmación formal por WhatsApp">
                 <span>📲</span> WhatsApp
               </button>
               <button type="button" onclick="guardarPedidoCompletoProveedor()" class="bg-gradient-to-b from-emerald-400 to-emerald-500 hover:from-emerald-500 hover:to-emerald-600 active:scale-95 text-slate-950 font-black py-2.5 px-4 rounded-xl text-xs uppercase tracking-wider transition shadow-md shadow-emerald-500/20 min-h-[44px] flex items-center justify-center gap-1.5">
@@ -705,7 +708,7 @@
               <!-- BOTÓN CONFIRMAR A TODOS POR WHATSAPP -->
               <button 
                 type="button" 
-                onclick="abrirModalConfirmarATodosWhatsApp()" 
+                data-wa-agricultores onclick="abrirModalConfirmarATodosWhatsApp()" 
                 class="bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-black px-2.5 sm:px-3.5 py-2 rounded-xl text-xs transition shadow-sm flex items-center gap-1.5 active:scale-95 min-h-[38px]"
                 title="Confirmar pedidos a todos los Aliados por WhatsApp (con modo prueba a tu número)"
               >
@@ -789,7 +792,7 @@
     </div>
     
     <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-      <button type="button" data-avanzado onclick="abrirModalConfirmarATodosWhatsApp()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black px-2 sm:px-3 py-2 rounded-xl flex items-center gap-1 shadow-xs min-h-[38px]">
+      <button type="button" data-avanzado data-wa-agricultores onclick="abrirModalConfirmarATodosWhatsApp()" class="bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black px-2 sm:px-3 py-2 rounded-xl flex items-center gap-1 shadow-xs min-h-[38px]">
         <span>📲</span> <span class="hidden sm:inline">A Todos</span>
       </button>
       <button type="button" data-avanzado onclick="copiarMensajeWhatsApp()" class="bg-slate-900 hover:bg-slate-800 active:scale-95 text-white text-xs font-bold px-2 sm:px-3 py-2 rounded-xl flex items-center gap-1 shadow-xs min-h-[38px]">
@@ -1735,11 +1738,11 @@
       document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
     }
   </script>
-  <script src="supabase.min.js?v=8.0"></script>
-  <script src="config-supabase.js?v=8.0"></script>
-  <script src="proveedores_datos.js?v=8.0"></script>
-  <script src="app.js?v=8.0"></script>
-  <script src="nube-supabase.js?v=8.0"></script>
+  <script src="supabase.min.js?v=8.1"></script>
+  <script src="config-supabase.js?v=8.1"></script>
+  <script src="proveedores_datos.js?v=8.1"></script>
+  <script src="app.js?v=8.1"></script>
+  <script src="nube-supabase.js?v=8.1"></script>
 
   <script>
     window.abrirModalCelular = function() { document.getElementById("modalCelular").classList.remove("hidden"); };
