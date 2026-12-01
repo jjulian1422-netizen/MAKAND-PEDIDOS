@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="icono.svg">
   <title>Makand Pedidos - Abastecimiento y Despachos</title>
   <!-- Estilos Tailwind compilados y servidos desde la propia app (sin depender de un CDN externo) -->
-  <link rel="stylesheet" href="tailwind.css?v=7.4">
+  <link rel="stylesheet" href="tailwind.css?v=7.6">
   <style>
     /* 🛡️ CRITICAL CSS Y PROTECCIÓN CONTRA CAÍDAS DE CDN EN MÓVIL (iOS / Android) */
     /* Respaldo: tamaño del logo aunque los estilos tarden o fallen */
@@ -175,6 +175,8 @@
     body.modo-sencillo #gridTiempos:not(.mostrar-todo) > .extra-tiempos { display: none; }
     body.modo-sencillo #gridTiempos:not(.mostrar-todo) > :first-child { grid-column: span 2; }
     body.modo-sencillo button[onclick*="gridTiempos"] { display: block !important; }
+    /* El encabezado grande no se queda fijo: así no tapa la cuarta parte de la pantalla */
+    body.modo-sencillo header { position: static !important; }
     body.modo-sencillo #filaFecha { flex-wrap: wrap; }
     body.modo-sencillo #lblPerfilActivoNombre { max-width: none; }
     body.modo-sencillo #barraInferiorMobile > div:last-child { flex: 1; }
@@ -329,7 +331,7 @@
         <button type="button" onclick="enviarExcelPorWhatsApp()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 px-4 text-base font-bold flex items-center justify-center gap-2">
           <span>📲</span> Enviar por WhatsApp
         </button>
-        <p class="text-xs text-slate-500 text-center">Se abre WhatsApp con el archivo adjunto y tú eliges el grupo.</p>
+        <p class="hidden sm:block text-xs text-slate-500 text-center">Se abre WhatsApp con el archivo adjunto y tú eliges el grupo.</p>
         <div class="flex gap-2">
           <button type="button" onclick="descargarExcelRevisado()" class="flex-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold">📥 Descargar el Excel</button>
           <button type="button" onclick="cerrarRevisarExcel()" class="flex-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded-xl py-2.5 px-3 text-sm font-semibold">Cerrar</button>
@@ -492,7 +494,8 @@
             <div class="flex items-center gap-2">
               <span class="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200/80 text-emerald-700 flex items-center justify-center text-xs font-black">🔍</span>
               <label for="inputBuscarProveedor" class="block text-xs sm:text-sm font-extrabold text-slate-900">
-                <span class="solo-normal">Seleccionar Aliado o Razón Social</span><span class="solo-sencillo">¿No lo ves en la lista? Búscalo aquí</span>$1</label>
+                <span class="solo-normal">Seleccionar Aliado o Razón Social</span><span class="solo-sencillo">¿No lo ves en la lista? Búscalo aquí</span>
+              </label>
             </div>
             <button 
               type="button" 
@@ -1717,11 +1720,11 @@
       document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
     }
   </script>
-  <script src="supabase.min.js?v=7.4"></script>
-  <script src="config-supabase.js?v=7.4"></script>
-  <script src="proveedores_datos.js?v=7.4"></script>
-  <script src="app.js?v=7.4"></script>
-  <script src="nube-supabase.js?v=7.4"></script>
+  <script src="supabase.min.js?v=7.6"></script>
+  <script src="config-supabase.js?v=7.6"></script>
+  <script src="proveedores_datos.js?v=7.6"></script>
+  <script src="app.js?v=7.6"></script>
+  <script src="nube-supabase.js?v=7.6"></script>
 
   <script>
     window.abrirModalCelular = function() { document.getElementById("modalCelular").classList.remove("hidden"); };

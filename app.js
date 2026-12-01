@@ -12,6 +12,48 @@ function jsArg(v) {
 
 // ---- Brócoli: origen Proveedor (cajas) o Corte propio ----
 const UNIDAD_CAJA_BROCOLI = "Caja x 6";
+if (typeof UNIDADES_CATALOGO !== "undefined" && !UNIDADES_CATALOGO.includes(UNIDAD_CAJA_BROCOLI)) {
+  UNIDADES_CATALOGO.splice(Math.max(0, UNIDADES_CATALOGO.indexOf("Cajas")) + 1, 0, UNIDAD_CAJA_BROCOLI);
+}
+
+// Destinos / clientes: la lista fija + los que se hayan escrito antes + la opción de escribir otro
+const LS_CLIENTES_EXTRA = "agri_clientes_extra_v1";
+function clientesExtra() {
+  try { return JSON.parse(localStorage.getItem(LS_CLIENTES_EXTRA) || "[]"); } catch (e) { return []; }
+}
+function opcionesDestino(actual) {
+  const lista = CLIENTES_CATALOGO.concat(clientesExtra().filter(c => !CLIENTES_CATALOGO.includes(c)));
+  if (actual && !lista.includes(actual)) lista.push(actual);
+  return lista.map(c => `<option value="${esc(c)}" ${actual === c ? "selected" : ""}>${esc(c)}</option>`).join("")
+    + `<option value="__otro__">➕ Otro cliente o destino (escribir)…</option>`;
+}
+window.cambiarDestinoFila = function(index, valor) {
+  if (valor !== "__otro__") { actualizarValorFila(index, "clienteDestino", valor); return; }
+  const nombre = (prompt("Escribe el nombre del cliente o destino:") || "").trim();
+  if (nombre) {
+    const extra = clientesExtra();
+    if (!CLIENTES_CATALOGO.includes(nombre) && !extra.includes(nombre)) {
+      extra.push(nombre);
+      try { localStorage.setItem(LS_CLIENTES_EXTRA, JSON.stringify(extra)); } catch (e) {}
+    }
+    estado.filasProductos[index].clienteDestino = nombre;
+  }
+  renderizarFilasProductos();
+};
+
+// Al elegir un producto, la pantalla baja hasta el INICIO del formulario (debajo del encabezado fijo).
+// Se espera un instante porque, en el modo sencillo, la lista se oculta y el alto de la página cambia.
+function irAlFormularioPedido() {
+  const panel = document.getElementById("panelPedidoProveedor");
+  if (!panel) return;
+  setTimeout(() => {
+    const encabezado = document.querySelector("header");
+    const fijo = encabezado && getComputedStyle(encabezado).position === "sticky";
+    const alto = fijo ? encabezado.getBoundingClientRect().height : 0;
+    const y = panel.getBoundingClientRect().top + window.scrollY - alto - 8;
+    window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+  }, 120);
+}
 function esProductoBrocoli(nombre) {
   const l = String(nombre || "").toLowerCase();
   return l.includes("brócoli") || l.includes("brocoli");
@@ -971,7 +1013,7 @@ window.filtrarPorProducto = function(nombreProd) {
   }
 
   panel.classList.remove("hidden");
-  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  irAlFormularioPedido();
 };
 
 window.cerrarPanelProveedoresPorProducto = function() {
@@ -1259,7 +1301,7 @@ window.seleccionarProveedor = function(id, nombreProdEspecifico = null) {
   }
 
   renderizarFilasProductos();
-  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  irAlFormularioPedido();
 };
 
 // Función para cambiar o agregar voluntariamente otro producto pactado del mismo Aliado
@@ -1392,7 +1434,7 @@ window.editarRegistroPedido = function(idPedido) {
   const itCorteEditado = ped.items.find(esCortePropio);
   estado.paradasCorte = itCorteEditado ? copiarParadas(paradasDe(itCorteEditado)) : [];
   renderizarFilasProductos();
-  if (panel) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (panel) irAlFormularioPedido();
   mostrarToast(`✏️ Pedido de ${prov.nombreComun} cargado para corrección.`);
 };
 
@@ -1861,10 +1903,10 @@ function renderizarFilasProductos() {
           <div class="sm:col-span-3">
             <label class="block font-semibold text-slate-600 mb-1">Destino / Cliente</label>
             <select 
-              onchange="actualizarValorFila(${idx}, 'clienteDestino', this.value)"
+              onchange="cambiarDestinoFila(${idx}, this.value)"
               class="w-full h-11 px-2 py-2 rounded-xl border border-slate-300 bg-white font-bold text-slate-800 focus:ring-2 focus:ring-emerald-500 outline-none text-xs cursor-pointer shadow-2xs"
             >
-              ${CLIENTES_CATALOGO.map(c => `<option value="${esc(c)}" ${fila.clienteDestino === c ? 'selected' : ''}>${esc(c)}</option>`).join("")}
+              ${opcionesDestino(fila.clienteDestino)}
             </select>
           </div>
 
@@ -2677,6 +2719,7 @@ window.revisarYEnviarExcel = function(tipo) {
   if (!r) return;
   excelPendiente = { tipo, ...r };
 
+  // Lectura de un vistazo: 1) resumen de lo que se envía, 2) cada pedido con "producto — cantidad" en letra grande
   const esAdmin = tipo === "admin";
   const pedidos = r.pedidos || [];
   const dinero = v => `$ ${fmtMiles(Math.round(Number(v) || 0))}`;
@@ -2685,49 +2728,69 @@ window.revisarYEnviarExcel = function(tipo) {
 
   const lblTitulo = document.getElementById("tituloRevisarExcel");
   const lblSub = document.getElementById("subtituloRevisarExcel");
-  if (lblTitulo) lblTitulo.innerText = esAdmin ? "Revisa el Excel de Administración" : "Revisa el Excel de Planta";
-  if (lblSub) lblSub.innerText = `${formatearFechaLargaEspanol(estado.fecha)} · ${pedidos.length} ${pedidos.length === 1 ? "pedido" : "pedidos"} · ${nLineas} ${nLineas === 1 ? "línea" : "líneas"}. Si todo está bien, toca "Enviar por WhatsApp".`;
+  if (lblTitulo) lblTitulo.innerText = esAdmin ? "Excel para ADMINISTRACIÓN" : "Excel para PLANTA";
+  if (lblSub) lblSub.innerText = `${formatearFechaLargaEspanol(estado.fecha)} · ${pedidos.length} ${pedidos.length === 1 ? "pedido" : "pedidos"}`;
 
-  const columnas = esAdmin ? ["Producto", "Cantidad", "Precio", "Subtotal", "Destino"] : ["Producto", "Cantidad", "Destino", "Observaciones"];
-  const celda = "border-b border-slate-200 px-2 py-2 align-top";
-  const encabezado = `<thead><tr>${columnas.map(c => `<th class="px-2 py-1.5 text-left font-semibold text-slate-900 whitespace-nowrap" style="position:sticky;top:0;background:#e7ddd3;z-index:2">${c}</th>`).join("")}</tr></thead>`;
+  // 1) Resumen: total por producto (así se ve de una qué sale hoy)
+  const resumen = new Map();
+  pedidos.forEach(p => (p.items || []).forEach(it => {
+    const clave = `${it.producto}|${it.unidad}`;
+    const prev = resumen.get(clave) || { producto: it.producto, unidad: it.unidad, cantidad: 0 };
+    prev.cantidad += Number(it.cantidad) || 0;
+    resumen.set(clave, prev);
+  }));
+  const filasResumen = Array.from(resumen.values()).map(x =>
+    `<div class="flex items-baseline justify-between gap-3 py-1.5 border-b border-slate-300 last:border-0">
+       <span class="text-lg font-bold text-slate-900">${esc(x.producto)}</span>
+       <span class="text-lg font-bold text-slate-900 whitespace-nowrap">${fmtMiles(x.cantidad)} ${esc(x.unidad || "")}</span>
+     </div>`).join("");
+  const bloqueResumen = `<div class="rounded-xl p-3" style="background:#f3ece5">
+      <p class="text-sm font-semibold text-slate-600 uppercase tracking-wide">Lo que sale hoy</p>
+      ${filasResumen}
+      ${esAdmin ? `<div class="flex items-baseline justify-between gap-3 pt-2 mt-1 border-t-2 border-slate-400"><span class="text-lg font-bold">Total compras</span><span class="text-xl font-bold">${dinero(totalValor)}</span></div>` : ""}
+    </div>`;
 
+  // 2) Un bloque por pedido
   const bloques = pedidos.map(p => {
     const prov = p.proveedor || {};
-    const titulo = `${prov.horaPlanta ? esc(prov.horaPlanta) + " · " : ""}${esc(prov.nombreComun || "")}${prov.contacto ? " · 📞 " + esc(prov.contacto) : ""}`;
-    const factura = (esAdmin && !prov.corteIndependiente && prov.razonSocialFactura) ? `<div class="text-sm font-normal opacity-90">Facturar a: ${esc(prov.razonSocialFactura)}</div>` : "";
-    const cabecera = `<tr><td colspan="${columnas.length}" class="px-2 py-2 font-bold text-base" style="background:#0e1f36;color:#fff">${titulo}${factura}</td></tr>`;
+    const quien = prov.corteIndependiente ? "Corte propio" : (prov.nombreComun || "");
+    const detalleCabecera = [prov.horaPlanta ? "Llega a las " + prov.horaPlanta : "", prov.contacto ? "📞 " + prov.contacto : ""].filter(Boolean).join("  ·  ");
+    const factura = (esAdmin && !prov.corteIndependiente && prov.razonSocialFactura) ? `<p class="text-sm opacity-90">Facturar a: ${esc(prov.razonSocialFactura)}</p>` : "";
+    const cabecera = `<div class="px-3 py-2" style="background:#0e1f36;color:#fff">
+        <p class="text-lg font-bold">${esc(prov.corteIndependiente ? prov.nombreComun : quien)}</p>
+        ${detalleCabecera ? `<p class="text-sm opacity-90">${esc(detalleCabecera)}</p>` : ""}${factura}
+      </div>`;
 
-    // Corte propio: el detalle de cada parada en un recuadro aparte
     const itCorte = (p.items || []).find(esCortePropio);
-    let filaCorte = "";
+    let cajaCorte = "";
     if (itCorte) {
       const paradas = paradasDe(itCorte);
-      filaCorte = `<tr><td colspan="${columnas.length}" class="px-2 py-2 border-b border-amber-300" style="background:#fff7d6">
-        <p class="font-bold text-base">🔪 Corte propio${paradas.length > 1 ? " — " + paradas.length + " paradas" : ""}</p>
-        ${paradas.map((q, i) => `<p class="text-base">${paradas.length > 1 ? `<b>${i + 1})</b> ` : ""}${esc(textoParada(q))}</p>`).join("")}
-      </td></tr>`;
+      cajaCorte = `<div class="px-3 py-2 border-t border-amber-300" style="background:#fff7d6">
+          <p class="text-base font-bold">🔪 Corte propio${paradas.length > 1 ? " — " + paradas.length + " paradas" : ""}</p>
+          ${paradas.map((q, i) => `<p class="text-base">${paradas.length > 1 ? `<b>${i + 1})</b> ` : ""}${esc(textoParada(q))}</p>`).join("")}
+        </div>`;
     }
 
-    const filas = (p.items || []).map(it => {
+    const lineas = (p.items || []).map(it => {
       const cant = `${fmtMiles(it.cantidad)} ${esc(it.unidad || "")}`;
-      const dest = esc(it.clienteDestino || "");
-      const obs = esc(it.observaciones || "");
-      const cols = esAdmin
-        ? [esc(it.producto), cant, dinero(it.precioUnitario), dinero(it.subtotalEstimado), dest]
-        : [esc(it.producto), cant, dest, obs];
-      return `<tr>${cols.map((c, i) => `<td class="${celda} text-base ${i === 0 ? "font-semibold" : ""}">${c}</td>`).join("")}</tr>`;
+      const notas = [it.clienteDestino ? "Para: " + it.clienteDestino : "", it.observaciones || ""].filter(Boolean).join(" · ");
+      const derecha = esAdmin ? dinero(it.subtotalEstimado) : cant;
+      const abajo = esAdmin ? `${cant} × ${dinero(it.precioUnitario)}${notas ? " · " + notas : ""}` : notas;
+      return `<div class="flex items-start justify-between gap-3 px-3 py-2.5 border-t border-slate-200 bg-white">
+          <div class="min-w-0">
+            <p class="text-lg font-semibold text-slate-900">${esc(it.producto)}</p>
+            ${abajo ? `<p class="text-sm text-slate-600">${esc(abajo)}</p>` : ""}
+          </div>
+          <p class="text-lg font-bold text-slate-900 whitespace-nowrap text-right">${esc(derecha)}</p>
+        </div>`;
     }).join("");
-    return cabecera + filaCorte + filas;
+    return `<div class="border-2 border-slate-300 rounded-xl overflow-hidden">${cabecera}${cajaCorte}${lineas}</div>`;
   }).join("");
 
-  const total = esAdmin ? `<tr><td colspan="${columnas.length}" class="px-2 py-2 font-bold text-base text-right" style="background:#e7ddd3">TOTAL COMPRAS: ${dinero(totalValor)}</td></tr>` : "";
   const tabla = document.getElementById("tablaRevisarExcel");
   if (tabla) {
-    tabla.innerHTML = `<div class="overflow-auto border border-slate-300 rounded-lg" style="max-height:55vh">
-      <table class="w-full" style="border-collapse:collapse">${encabezado}<tbody>${bloques}${total}</tbody></table>
-    </div>
-    <p class="text-sm text-slate-500 mt-2">Aquí ves lo principal. El archivo de Excel trae además columnas de detalle (razón social, notas y otros datos).</p>`;
+    tabla.innerHTML = `<div class="space-y-3">${bloqueResumen}${bloques}</div>
+      <p class="text-sm text-slate-500 mt-2">El archivo de Excel trae además columnas de detalle (razón social, notas y otros datos).</p>`;
   }
   const modal = document.getElementById("modalRevisarExcel");
   if (modal) modal.classList.remove("hidden");

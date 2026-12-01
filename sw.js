@@ -1,14 +1,14 @@
 // Service Worker de Makand Pedidos - Estrategia Network-First con Fallback Seguro
-const CACHE_NAME = "makand-v7.4";
+const CACHE_NAME = "makand-v7.6";
 const ARCHIVOS_A_GUARDAR = [
   "./",
   "./index.html",
-  "./app.js?v=7.4",
-  "./proveedores_datos.js?v=7.4",
-  "./config-supabase.js?v=7.4",
-  "./nube-supabase.js?v=7.4",
-  "./tailwind.css?v=7.4",
-  "./supabase.min.js?v=7.4",
+  "./app.js?v=7.6",
+  "./proveedores_datos.js?v=7.6",
+  "./config-supabase.js?v=7.6",
+  "./nube-supabase.js?v=7.6",
+  "./tailwind.css?v=7.6",
+  "./supabase.min.js?v=7.6",
   "./xlsx.full.min.js",
   "./manifest.json",
   "./icono.svg",
